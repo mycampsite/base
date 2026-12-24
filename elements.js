@@ -1019,7 +1019,7 @@ function enrich(bd, model, store, opts) {
     const bg = removed.background && !(els.background || []).length ? "None" : s.bg;
     // the sheet's own numbers travel with the scene: the plan's timetable uses Est. minutes; story day, BG count and notes go to the schedule
     let bgN = 0; (els.background || []).forEach(function (k) { bgN += (m.qty && m.qty[k]) || 0; });
-    return Object.assign({}, s, { cast: cast, ocast: s.cast || [], flags: flags, bg: bg, needs: needs, specials: specials,
+    return Object.assign({}, s, { cast: cast, ocast: s.cast || [], flags: flags, oflags: s.flags || [], bg: bg, obg: s.bg, needs: needs, specials: specials,
       est: m.est, estAuto: m.estAuto, catEls: els, env: Array.isArray(m.env) ? m.env.slice() : [], storyDay: m.day, syn: m.syn, note: m.note, dir: m.dir, bgN: bgN, castNo: (els.cast || []).map(function (k) { return model.elements[k].no; }).filter(Boolean).sort(function (a, b) { return a - b; }) });
   });
   return Object.assign({}, bd, { scenes: scenes, fromElements: true });
@@ -1028,6 +1028,8 @@ function enrich(bd, model, store, opts) {
 // ---------- What the Schedule sheet and call sheets receive (Code.gs reads this as `breakdown`) ----------
 // en = enrich()'s result: each scene also says which flags, cast and crowd are left once people's corrections are in
 // (f, c, b), so the budget is worked out from the tags on the Breakdown and not from a second reading of the script.
+// Beside them go what the script itself gave (f0, c0, b0) and a stamp of the scene's text (t): the budget only takes what people
+// changed, and only for a scene whose text is still the one this page read. A page left open on an older script changes nothing.
 function sheetPayload(model, en) {
   const scenes = {}, els = [], after = {};
   ((en && en.scenes) || []).forEach(function (s) { after[sceneKey(s)] = s; });
@@ -1042,7 +1044,7 @@ function sheetPayload(model, en) {
       });
     });
     scenes[m.key] = { n: m.n, sno: m.sno, syn: m.syn, day: m.day, est: m.est, unit: m.unit, note: m.note, e: e };
-    const a = after[m.key]; if (a) { scenes[m.key].f = (a.flags || []).slice(); scenes[m.key].c = (a.cast || []).slice(); scenes[m.key].b = a.bg || ""; }
+    const a = after[m.key]; if (a) { Object.assign(scenes[m.key], { t: a.tx || "", f: (a.flags || []).slice(), f0: (a.oflags || []).slice(), c: (a.cast || []).slice(), c0: (a.ocast || []).slice(), b: a.bg || "", b0: a.obg || "" }); }
   });
   Object.keys(model.elements).forEach(function (k) {
     const x = model.elements[k];

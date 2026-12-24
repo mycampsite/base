@@ -597,11 +597,15 @@ function budgetAnalyze_(doc, opts) {
     }
   };
 
+  // A stamp of each scene's text: two readings of the same words give the same stamp, so the budget can tell whether the page that
+  // sent a scene's corrections had read this version of it.
+  const stamp = function (s, text) { let h = s.tx === undefined ? 5381 : s.tx; for (let i = 0; i < text.length; i++) h = (Math.imul(h, 33) ^ text.charCodeAt(i)) >>> 0; s.tx = h; };
   lines.forEach(function (l) {
     l = l || {};
     const t = String(l.type || "action");
     if (t === "scene") {
       startScene(runsText_(l.runs), l.id, false);
+      stamp(cur, runsText_(l.runs));
       cur.rows += (scenes.length > 1 ? 2 : 1);
       return;
     }
@@ -619,6 +623,7 @@ function budgetAnalyze_(doc, opts) {
       startScene("", "", true);
     }
     cur.rows += rows;
+    stamp(cur, "\n" + t + ":" + (t === "dual" ? ["left", "right"].map(function (k) { const d = (l.dual || {})[k] || {}; return runsText_(d.characterRuns) + ":" + runsText_(d.dialogueRuns); }).join("|") : runsText_(l.runs)));
     if (t === "character") {
       const cn = bgCharName_(text);
       speaker = cn.name ? seeChar(cn.name, cn.vo) : null;
@@ -899,7 +904,7 @@ function budgetAnalyze_(doc, opts) {
 
   return {
     title: title, writer: writer, pageSize: pageSize,
-    scenes: scenes.map(function (s) { return { n: s.n, sno: s.sno, id: s.id, heading: s.heading, ie: s.ie, set: s.set, loc: s.loc, oloc: s.oloc || s.loc, dn: s.dn, eighths: s.eighths, cast: s.cast, bg: s.bg, flags: s.flags, fw: s.fw || {}, syn: bgOneLiner_(s.action) }; }),
+    scenes: scenes.map(function (s) { return { n: s.n, sno: s.sno, id: s.id, heading: s.heading, ie: s.ie, set: s.set, loc: s.loc, oloc: s.oloc || s.loc, dn: s.dn, eighths: s.eighths, cast: s.cast, bg: s.bg, flags: s.flags, fw: s.fw || {}, syn: bgOneLiner_(s.action), tx: (s.tx || 0).toString(36) }; }),
     cast: cast, locs: locs, flags: flags, nos: scenes.map(function (s) { return s.sno; }),
     totals: { eighths: scenes.reduce(function (a, s) { return a + s.eighths; }, 0), scenes: scenes.length }
   };

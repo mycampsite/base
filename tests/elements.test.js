@@ -558,6 +558,14 @@ test("taking a tag out takes what came with it, the flag too, and Sync sends tha
   r = sent(E.tag(E.untag({}, "l0", "animals|dog"), "l0", "animals", "Dog")); assert.ok(r.p.scenes.l0.f.includes("animals"));
   assert.strictEqual(E.sheetPayload(r.m).scenes.l0.f, undefined);
 });
+test("sheetPayload: each scene carries what the script gave, and a stamp that changes only with that scene's own text", () => {
+  const make = (a, b) => ({ lines: [["scene", "EXT. FARM - DAY"], ["action", a], ["scene", "INT. BARN - DAY"], ["action", b]].map(([type, t], i) => ({ id: "q" + i, type, runs: [{ t }] })) });
+  const sent = (d, st) => { const bd = B.analyze(d), m = E.build(d, bd, st || {}); return E.sheetPayload(m, E.enrich(bd, m, st || {}, {})).scenes; };
+  const one = make("TOM's dog runs to the gate.", "He waits."), x = sent(one, E.untag({}, "q0", "animals|dog")), y = sent(make("TOM's dog runs to the fence.", "He waits."));
+  assert.ok(x.q0.f0.includes("animals") && !x.q0.f.includes("animals"));
+  assert.ok(x.q0.t && x.q0.t === sent(one).q0.t, "the same words, the same stamp, whatever is tagged");
+  assert.notStrictEqual(x.q0.t, y.q0.t); assert.strictEqual(x.q2.t, y.q2.t);
+});
 
 test("a child in the cast keeps the children flag even if the chaperone tag is taken out", () => {
   const d = doc([["scene", "INT. HALL - DAY"], ["action", "ELLIE (8) waves."], ["character", "ELLIE"], ["dialogue", "Hi."]]), bd = B.analyze(d), st = E.untag({}, "l0", "labor|child chaperone");

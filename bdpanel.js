@@ -566,21 +566,24 @@ function enriched(pid, sid, p, doc, bd, modified, opts){
 
 // The finished breakdown for a script, for Sync / Export (the Schedule sheet and call sheets read it)
 // The script's character name -> its ID number (set by hand or the script order), sent with Sync for the Sheets
+// The script as it is saved now. The copy this page holds can be hours old, and what Sync sends decides budget lines. Requests made
+// together (Sync updates several Sheets at once) share one read; if it fails, the copy on the page has to do.
+const FRESH = {};
+function freshDoc(sid){
+  const f = FRESH[sid]; if(f && Date.now() - f.at < 10000) return f.doc;
+  const held = () => (S.scripts[sid] && S.scripts[sid].doc) || null;
+  const doc = Promise.resolve().then(() => H().ripGet({ action: "load", fileId: sid })).then((res) => (res && res.ok !== false && res.doc) || held(), held);
+  FRESH[sid] = { at: Date.now(), doc };
+  return doc;
+}
 async function castNumbers(pid, sid){
   const hub = H(), p = hub.project(pid); if(!p || !sid) return null;
-  let doc = S.scripts[sid] && S.scripts[sid].doc;
-  if(!doc){ const res = await hub.ripGet({ action: "load", fileId: sid }); if(!res || res.ok === false || !res.doc) return null; doc = res.doc; }
+  const doc = await freshDoc(sid); if(!doc) return null;
   return E.build(doc, B.analyze(doc, planOpts(p)), storeOf(pid, sid)).castNos || null;
 }
 async function payload(pid, sid){
   const hub = H(), p = hub.project(pid); if(!p || !sid) return null;
-  let sc = S.scripts[sid];
-  let doc = sc && sc.doc;
-  if(!doc){
-    const res = await hub.ripGet({ action: "load", fileId: sid });
-    if(!res || res.ok === false || !res.doc) return null;
-    doc = res.doc;
-  }
+  const doc = await freshDoc(sid); if(!doc) return null;
   const opts = planOpts(p), bd = B.analyze(doc, opts);
   sync(pid, sid, p, hub.canEdit(p));
   const st = storeOf(pid, sid), model = E.build(doc, bd, st);

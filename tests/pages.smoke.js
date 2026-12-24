@@ -424,6 +424,21 @@ let BASE = "";
     await expect(p, () => Array.from(document.querySelectorAll('.sbDayWrap[data-day="0"] .sbTag.warn')).some((x) => /Unavailable/.test(x.textContent)), "the strip tagged Unavailable");
     await expect(p, () => /to check/.test((document.querySelector('.sbDayWrap[data-day="0"] .sbDW') || {}).textContent || ""), "Day 1 flagged");
   });
+  await page(browser, "breakdown: Sync sends the script as it is saved now, not the copy the page opened with", "/tests/fixtures/bd.html", async (p) => {
+    await p.waitForTimeout(800);
+    const got = await p.evaluate(async () => {
+      await CampBdPanel.reloadScript("f1");   // the page holds a copy
+      const was = await CampBdPanel.payload("p1", "f1"), id = doc.lines.find((l) => l.type === "scene").id, hub = window.__CampHub, get = hub.ripGet, saved = JSON.parse(JSON.stringify(doc)); let reads = 0;
+      saved.lines.splice(1, 0, { id: "zz1", type: "action", runs: [{ t: "An elephant and a dog run past." }] });
+      const now = Date.now; Date.now = () => now() + 60000;   // a minute later
+      hub.ripGet = async (q) => { if (q.action === "load") { reads++; return { ok: true, doc: saved }; } return get(q); };
+      const [a, b] = await Promise.all([CampBdPanel.payload("p1", "f1"), CampBdPanel.payload("p1", "f1")]);
+      Date.now = () => now() + 120000; hub.ripGet = async () => { throw new Error("offline"); };
+      const off = await CampBdPanel.payload("p1", "f1"); Date.now = now; hub.ripGet = get;
+      return { dog: a.scenes[id].f.includes("animals") && b.scenes[id].f.includes("animals"), changed: a.scenes[id].t !== was.scenes[id].t, reads, offline: !!off && off.scenes[id].t === was.scenes[id].t };
+    });
+    if (!(got.dog && got.changed && got.reads === 1 && got.offline)) throw new Error("expected the saved script read once and sent, and the page's own copy when it can't be read: " + JSON.stringify(got));
+  });
   await page(browser, "versions: save, change, compare and restore", "/tests/fixtures/plan.html?popout=1", async (p) => {
     await p.evaluate(() => { localStorage.clear(); CampProdPanel.render("p1"); });
     await p.waitForTimeout(800); await p.evaluate(() => CampProdPanel.render("p1")); await p.waitForTimeout(300);
