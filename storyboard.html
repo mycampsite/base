@@ -270,6 +270,19 @@
   .scene-item.dropIn{ outline:2px solid var(--accent); outline-offset:-2px; }
   #binBtn, #goneBtn{ margin-top:8px; width:100%; padding:7px 10px; border:0; border-radius:8px; background:none; color:var(--muted); font-size:12px; text-align:left; }
   #goneBtn + #binBtn{ margin-top:0; }
+  .attachBtn{ margin-top:8px; width:100%; padding:7px 10px; border:0; border-radius:8px; background:none; color:#c8c6c0; font-size:12.5px; text-align:left; }
+  .attachBtn:hover{ color:#f2f0ec; background:#232320; }
+  .modalBox.wide{ width:min(620px,100%); max-height:calc(100dvh - 32px); overflow:auto; }
+  .atPick{ margin-top:10px; }
+  .atGroup{ font-size:11.5px; color:var(--muted); padding:4px 2px 0; }
+  .atRow{ display:block; width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:none; color:#f2f0ec; text-align:left; font-size:13px; }
+  .atRow:hover, .atRow:focus-visible{ border-color:var(--accent); background:#232320; }
+  .atRow b{ font-weight:600; } .atRow small{ display:block; color:var(--muted); } .atRow small:empty{ display:none; }
+  .atPair{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:10px; align-items:center; padding:8px 10px; border:1px solid var(--border); border-radius:10px; font-size:12.5px; overflow-wrap:anywhere; }
+  .atPair small, .atOrder small{ color:var(--muted); } .atPair small{ display:block; }
+  .atOrder{ margin-top:10px; font-size:12.5px; } .atOrder summary{ cursor:pointer; color:#c8c6c0; }
+  .atOrder ol{ list-style:none; margin:8px 0 0; padding:0; max-height:30vh; overflow:auto; } .atOrder li{ padding:4px 2px; color:var(--muted); } .atOrder li.on{ color:#f2f0ec; }
+  .atActs{ display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:8px; }
   #binBtn:hover, #goneBtn:hover{ color:#f2f0ec; background:#232320; }
   .binList{ display:flex; flex-direction:column; gap:8px; max-height:52vh; overflow:auto; }
   .binRow{ display:flex; align-items:center; gap:10px; padding:8px; border:1px solid var(--border); border-radius:10px; }
@@ -390,7 +403,8 @@
     body.overviewView .scene-item.active{ padding-left:10px; border-left:1px solid var(--accent); }
     body.overviewView .scene-item .sub{ display:none; }
     body.overviewView #binBtn, body.overviewView #goneBtn{ margin-top:0; width:auto; flex:0 0 auto; white-space:nowrap; }
-    body.overviewView #newSceneBtn{ margin-top:0; width:auto; flex:0 0 auto; white-space:nowrap; padding:7px 10px; }
+    body.overviewView #newSceneBtn, body.overviewView .attachBtn{ margin-top:0; width:auto; flex:0 0 auto; white-space:nowrap; padding:7px 10px; }
+    .atPair{ grid-template-columns:minmax(0,1fr); gap:6px; } .atRow{ min-height:44px; } .atPair select{ height:44px; font-size:16px; }
     #main{ flex:1 0 auto; overflow:visible; }
     #gridScroll{ overflow:visible; padding:16px 12px; }
     .grid{ grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; }
@@ -536,7 +550,9 @@
 
 <script src="camp-core.js"></script>
 <script src="shotkeys.js?v=1"></script>
-<script src="breakdown.js"></script>
+<script src="attach.js?v=1"></script>
+<script src="bin.js?v=1"></script>
+<script src="breakdown.js?v=1"></script>
 <script>
 /* ================= 3D blocking engine (SB3D) =================
    Draws a sketch-style 3D set, figures and camera underneath a shot's drawing. three.js is only
@@ -1377,6 +1393,9 @@ window.SB3D={
   // someone holding the old key can no longer read them.
   async function adoptOldRooms(cur){
     if(!S.prevRooms || !S.prevRooms.length || !window.firebase) return cur;
+    // Deleted storyboards waiting in the Bin move to the new room too
+    const root = window.firebase.database().ref();
+    if(window.CampBin) await window.CampBin.gather({ get: async (p) => (await root.child(p).once("value")).val(), update: (up) => root.update(up) }, S.roomKey, S.prevRooms);
     const merged = JSON.parse(JSON.stringify(cur || {}));
     let moved = 0; const done = [];
     for(const key of S.prevRooms){
@@ -1387,6 +1406,7 @@ window.SB3D={
       if(!merged.aspect && old.aspect) merged.aspect = old.aspect;
       merged.order = Object.assign({}, old.order || {}, merged.order || {});
       if(!merged.blockSets && old.blockSets) merged.blockSets = old.blockSets;
+      if(old.setLocks) merged.setLocks = Object.assign({}, old.setLocks, merged.setLocks || {});
       merged.panels = merged.panels || {};
       Object.keys(old.panels || {}).forEach((k) => {
         const src = old.panels[k] || {}; const dst = merged.panels[k] = merged.panels[k] || {};
@@ -1412,7 +1432,7 @@ window.SB3D={
   const S = {
     fileId:"", title:"Storyboard", roomKey:"", boardRef:null,
     scenes:[], shots:[], shotsByScene:{}, curScene:null,
-    removed:[], moved:0, sceneEdits:false,   // scenes taken off the board (each with its shots), how many were moved, and whether the Google script can change scenes
+    removed:[], moved:0, sceneEdits:false, attach:false, attached:[], attachedTo:null, leaving:false,   // scenes taken off the board (each with its shots), how many were moved, and whether the Google script can change scenes
     order:{},   // sceneKey (fbKey'd) -> [shotKey,...] display order, a Storyboard-only convenience
     ratio: 2.39, panelsCache:{}, // shotKey -> { layers:{}, strokes:{id:stroke}, ref:{imageId} }
     view:"overview", curShotKey:"", tool:"pencil", color:"#2a2a28", weight:3, activeLayer:"line",
@@ -1565,6 +1585,7 @@ window.SB3D={
     if(S.roomKey){
       try{ S.boardRef = await connectFirebase(S.roomKey); }catch(_e){ S.boardRef = null; }
     }
+    if(sl.attachedTo){ showAttached(sl); return; }
     if(S.boardRef){
       try{
         let snap;
@@ -1600,8 +1621,8 @@ window.SB3D={
     renderOverview();
     startShotlistWatch();
     if(S.boardRef) startLive().catch((e) => console.warn("Live storyboard unavailable", e));
-    if(cached){ sbHold(true); sbConfirm(loadP, slEarly, cached).then(finishRemovals); }
-    else finishRemovals();
+    if(cached){ sbHold(true); sbConfirm(loadP, slEarly, cached).then(finishRemovals).then(attachNews); }
+    else finishRemovals().then(attachNews);
     if(!cached) sbCachePut({ title: S.title, room: S.roomKey, prev: S.prevRooms, sl });
   }
 
@@ -1862,8 +1883,8 @@ window.SB3D={
     try{ const v = JSON.parse(localStorage.getItem(SB_CACHE + fileId) || "null"); return v && v.sl && Array.isArray(v.sl.shots) && Array.isArray(v.sl.scenes) ? v : null; }catch(_e){ return null; }
   }
   function sbCachePut(v){
-    if(!S.fileId || !v || !v.sl || !Array.isArray(v.sl.shots)) return;
-    try{ localStorage.setItem(SB_CACHE + S.fileId, JSON.stringify({ title: v.title, room: v.room, prev: v.prev || [], sl: { ok: true, scenes: v.sl.scenes || [], shots: v.sl.shots || [], removed: v.sl.removed || [], moved: v.sl.moved || 0, sceneEdits: v.sl.sceneEdits || 0 }, at: Date.now() })); }catch(_e){}
+    if(!S.fileId || !v || !v.sl || !Array.isArray(v.sl.shots) || v.sl.attachedTo) return;
+    try{ localStorage.setItem(SB_CACHE + S.fileId, JSON.stringify({ title: v.title, room: v.room, prev: v.prev || [], sl: { ok: true, scenes: v.sl.scenes || [], shots: v.sl.shots || [], removed: v.sl.removed || [], moved: v.sl.moved || 0, sceneEdits: v.sl.sceneEdits || 0, attach: v.sl.attach || 0, attached: v.sl.attached || [] }, at: Date.now() })); }catch(_e){}
   }
   // Until Drive confirms the shot list, the board is look-only: shots are numbered by position, so acting on
   // an out-of-date list could edit or draw on the wrong shot. Scrolling still works; taps, drags, drawing and keys wait.
@@ -2565,7 +2586,7 @@ window.SB3D={
     return Object.keys(S.panelsCache).filter((k) => /^bin_/.test(k)).map((k) => ({ k, m: metaOf(S.panelsCache[k]) })).filter((x) => x.m && (x.m.st === "done" || Date.now() + LIVE.offset - x.m.at > 120000)).sort((a, b) => b.m.at - a.m.at);
   }
   function syncBinBtn(){
-    syncGoneBtn();
+    syncGoneBtn(); syncAttachBtns();
     const rail = document.getElementById("leftRail"), n = binList().length; let b = document.getElementById("binBtn");
     if(!rail || !n || S.view === "focus"){ if(b) b.remove(); return; }
     if(!b){ b = document.createElement("button"); b.type = "button"; b.id = "binBtn"; b.onclick = openBin; rail.appendChild(b); }
@@ -2793,6 +2814,301 @@ window.SB3D={
     notify("Scene removed");
   }
 
+  /* ---------------- Attach to a script that's already written, detach, switch ----------------
+     The Google script moves the scenes and shots (sb_attach in Code.gs) and says which shot went where; the drawings follow from
+     one shared board to the other here. The storyboard's own board is never emptied, and a shot leaves the script's board only
+     after its drawing is back. Each step can be done again if this page stops half way. */
+  const LINE_UP = window.CampAttach;
+  const canAttach = () => S.attach && !S.attachedTo && S.boardRef && S.scenes.length && S.scenes.concat(S.removed).every((x) => x.isExtra) && !S.attached.length;
+  const hubPid = () => new URLSearchParams(location.search).get("hub") || "";
+  const boardHref = (id) => "storyboard.html?fileId=" + encodeURIComponent(id) + cloudParam() + (hubPid() ? "&hub=" + encodeURIComponent(hubPid()) : "");
+  const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
+  const placeOf = (sc) => [sc.ie, sc.set, sc.dn].filter(Boolean).join(" · ");
+  function syncAttachBtns(){
+    const rail = document.getElementById("leftRail"), add = document.getElementById("newSceneBtn"); if(!rail || !add) return;
+    const put = (id, on, text, go) => {
+      let b = document.getElementById(id); if(!on){ if(b) b.remove(); return; }
+      if(!b){ b = document.createElement("button"); b.type = "button"; b.id = id; b.className = "attachBtn"; b.onclick = go; add.after(b); }
+      b.textContent = text;
+    };
+    put("attachBtn", canAttach(), "Attach to a script…", openAttach);
+    put("attachedBtn", S.attached.length > 0, "Attached storyboards (" + S.attached.length + ")", openAttached);
+  }
+  async function askAttach(op, body, ms){
+    const res = await apiPost("sb_attach", Object.assign({ op, fileId: S.fileId }, body || {}), ms || 240000);
+    if(!res || res.ok === false) throw Object.assign(new Error((res && res.error) || "Google didn't answer. Try again in a minute."), { again: !!(res && res.again), unsure: !res || !!(res.network || res.transient) });
+    return res;
+  }
+  // Another storyboard's shared board, opened the way this page opens its own
+  async function otherBoard(fileId){
+    const res = await apiGet("load", { fileId });
+    if(!res || res.ok === false) throw new Error((res && res.error) || "Couldn't open that script.");
+    const m = sbMetaOf(res), ref = m.roomKey && S.boardRef && S.boardRef.root.child("rooms/" + m.roomKey + "/storyboard"); if(!ref) throw new Error("Couldn't reach that script's shared board, so nothing was changed.");
+    try{ await window.camp.roomAccess(window.firebase.auth(), fileId); }catch(_e){}
+    let val = null;
+    try{ val = (await inTime(ref.once("value"), 20000, "no answer")).val(); }
+    catch(_e){ throw new Error("You can't open “" + m.title + "”'s shared board, so nothing was changed. It may belong to a project you aren't in."); }
+    // Drawings kept under an older sharing key come across when that board is opened (adoptOldRooms), so it has to be opened first
+    const old = await Promise.all(m.prevRooms.map((k) => inTime(S.boardRef.root.child("rooms/" + k + "/storyboard/panels").once("value"), 20000, "no answer").then((s) => s.exists(), () => false)));
+    if(old.some(Boolean)) throw new Error("Open “" + m.title + "”'s storyboard once first, so its drawings can catch up with a sharing change. Then try again.");
+    return { id: fileId, title: m.title, ref, val: val || {} };
+  }
+  // Holds another board's lock while fn runs, the way structural holds this one's
+  async function holding(ref, fn){
+    const lock = ref.child("lock"), mine = () => ({ id: LOCK_ID, u: LIVE.uid || "", at: window.firebase.database.ServerValue.TIMESTAMP }); let held = null, lost = false;
+    const t = await inTime(lock.transaction((cur) => { held = lockLive(cur) ? cur : null; return held ? undefined : mine(); }, undefined, false), 15000, "The shared board isn't answering, so nothing was changed. Check your connection.");
+    if(!t.committed) throw new Error("Someone is changing shots on the other storyboard right now. Try again in a moment.");
+    const beat = setInterval(() => { lock.transaction((cur) => (cur && cur.id !== LOCK_ID ? undefined : mine()), undefined, false).then((x) => { if(!x.committed) lost = true; }).catch(() => {}); }, 15000);
+    let unsure = false;
+    try{ return await fn(() => { if(lost) throw new Error("This device was away for too long, so the change was stopped. Nothing is lost. Try again."); }); }
+    catch(err){ unsure = !!err.unsure; throw err; }
+    finally{ clearInterval(beat); if(!unsure) await inTime(lock.transaction((cur) => (cur && cur.id !== LOCK_ID ? undefined : null), undefined, false), 10000, "").catch(() => {}); }   // waited for: the page may be about to leave
+  }
+  // Nobody may be drawing on a shot that's about to change boards. shots: their keys on that board, or null for any shot
+  async function nobodyDrawing(board, shots){
+    const v = (await board.ref.parent.child("storyboardPresence").once("value")).val() || {}, now = Date.now() + LIVE.offset;
+    if(Object.keys(v).some((u) => u !== window.firebase.auth().currentUser.uid && v[u] && v[u].s && now - Number(v[u].h || 0) < 80000 && (!shots || shots.includes(v[u].s)))) throw new Error("Someone has one of these shots open. Try again once they're back on the board.");
+  }
+  const drawnOn = (p) => !!(p && (p.strokes || p.ref || p.blocking || p.name));
+  // A drawing as it's stored, ready for a board with another frame shape (only very old strokes depend on it)
+  function carried(p, aspect){
+    if(!Object.values(p.strokes || {}).some((x) => x && !x.sp)) return p;
+    const raw = panelToRaw(normalizePanels({ x: p }, Number(aspect) || MAX_RATIO).x) || {};
+    Object.values(raw.strokes || {}).forEach((x) => { if(typeof x.pts !== "string") x.pts = JSON.stringify(x.pts || []); });
+    return raw;
+  }
+  // Big boards go in parts, so each part lands whole
+  async function writeParts(ref, up, check){
+    let part = {}, size = 0;
+    const send = async () => { if(!Object.keys(part).length) return; check(); await sent(inTime(ref.update(part), 60000, "The shared board stopped answering. Nothing is lost. Try again in a minute.")); part = {}; size = 0; };
+    for(const [path, more] of up){ const n = JSON.stringify(more).length; if(size && size + n > 2e6) await send(); Object.assign(part, more); size += n; }
+    await send();
+  }
+  // Copies the drawings onto the script's board. Every shot copied is ticked off beside them, so doing it again after a stop
+  // never covers something drawn there since.
+  async function drawingsOver(link, from, to, check){
+    const done = ((to.val.joined || {})[from.id] || {}), up = [], A = from.val, B = to.val, tick = "joined/" + from.id + "/";
+    link.pairs.forEach(([a, b]) => {
+      const p = (A.panels || {})[fbKey(a)], old = (B.panels || {})[fbKey(b)]; if(done[fbKey(b)] === link.at) return;
+      const one = { [tick + fbKey(b)]: link.at };
+      if(drawnOn(old)) one["panels/" + newBin()] = Object.assign({}, old, { meta: JSON.stringify({ st: "done", at: Date.now(), key: b, shot: "Old drawing", sceneKey: KEYS.sceneKey(b), scene: "", f: {}, old: true }) });
+      one["panels/" + fbKey(b)] = drawnOn(p) ? Object.assign({}, carried(p, A.aspect), { meta: null }) : null;
+      up.push([b, one]);
+    });
+    const rest = {}, there = {};
+    if(!done.board){
+      link.pairs.forEach(([a, b]) => { there[a] = b; });
+      const sl = await apiGet("shotlistdata", { fileId: to.id }); if(!goodList(sl)) throw new Error("Couldn't read the script's Shot List. Try again in a minute.");
+      const byScene = {}; link.scenes.forEach(([a, b]) => { (byScene[b] = byScene[b] || []).push(a); });
+      Object.keys(byScene).forEach((b) => {   // the order people gave the cards
+        const was = (B.order || {})[fbKey(b)], mine = byScene[b].map((a) => (A.order || {})[fbKey(a)]); if(!was && !mine.some(Boolean)) return;
+        const rows = inScene(sl, b).map((x) => x.key), order = (was || []).concat(...mine.map((l) => (l || []).map((k) => there[k]))).filter((k, i, l) => rows.includes(k) && l.indexOf(k) === i);
+        const joined = new Set(Object.values(there)), own = rows.filter((k) => !joined.has(k) && !order.includes(k)), late = rows.filter((k) => joined.has(k) && !order.includes(k));
+        const cut = order.findIndex((k) => joined.has(k)); order.splice(cut < 0 ? order.length : cut, 0, ...own);
+        rest["order/" + fbKey(b)] = order.concat(late);
+      });
+      link.scenes.forEach(([a, b]) => { if(a === b && (A.setLocks || {})[fbKey(a)]) rest["setLocks/" + fbKey(b)] = true; });
+      const sets = parseBlob(B.blockSets) || {}, more = parseBlob(A.blockSets) || {}, n0 = Object.keys(sets).length;
+      Object.keys(more).forEach((k) => { let name = k; for(let i = 2; sets[name] && JSON.stringify(sets[name]) !== JSON.stringify(more[k]); i++) name = k + " (" + i + ")"; sets[name] = more[k]; });
+      if(Object.keys(sets).length > n0) rest.blockSets = JSON.stringify(sets);
+      if(A.aspect && !Object.values(B.panels || {}).some(drawnOn)) rest.aspect = A.aspect;
+      rest[tick + "board"] = link.at; up.push(["", rest]);
+    }
+    await writeParts(to.ref, up, check);
+    const now = (await inTime(to.ref.child("panels").once("value"), 20000, "The shared board isn't answering, so the drawings couldn't be checked. Nothing is lost. Try again in a minute.")).val() || {};
+    const miss = link.pairs.filter(([a, b]) => drawnOn((A.panels || {})[fbKey(a)]) && done[fbKey(b)] !== link.at && !drawnOn(now[fbKey(b)])).length;
+    if(miss) throw new Error(count(miss, "drawing") + " didn't arrive. Nothing is lost: the storyboard still has all of them. Try again in a minute.");
+    await askAttach("drawn", { fileId: from.id });
+    await to.ref.child("joined/" + from.id).remove().catch(() => {});
+  }
+  const pingBoard = (b) => b.ref.parent.child("storyboardPing").set({ u: "attach", t: window.firebase.database.ServerValue.TIMESTAMP }).catch(() => {});
+  // Attached, but the drawings didn't all make it across (the page closed, or the connection went)
+  async function finishAttach(id){
+    const link = (await askAttach("status", { fileId: id })).link; if(!link || link.drawn || link.st !== "on") return;
+    const from = await otherBoard(id), to = await otherBoard(link.to);
+    await holding(id === S.fileId ? to.ref : from.ref, (check) => drawingsOver(link, from, to, check)); pingBoard(to);
+  }
+  // Brings the storyboard's shots back to its own board, then takes them off the script's
+  async function detachBoard(id){
+    let link = (await askAttach("status", { fileId: id })).link; if(!link) return true;
+    if(link.st === "on" && !link.drawn){ await finishAttach(id); link = (await askAttach("status", { fileId: id })).link; }
+    const from = await otherBoard(id); let to = null;
+    try{ to = await otherBoard(link.to); }catch(err){ const r = await askAttach("back", { fileId: id }); if(!r.gone) throw err; return "gone"; }
+    return holding(id === S.fileId ? to.ref : from.ref, async (check) => {
+      await nobodyDrawing(to, link.pairs.map((p) => p[1]));
+      const fresh = async () => { to.val = (await inTime(to.ref.once("value"), 20000, "The shared board isn't answering, so nothing was detached. Check your connection.")).val() || {}; };
+      const seen = {};
+      const bring = () => { const up = []; link.pairs.forEach(([a, b]) => { const p = (to.val.panels || {})[fbKey(b)], now = JSON.stringify(p || 0); if(!drawnOn(p) || seen[a] === now) return; seen[a] = now; up.push([a, { ["panels/" + fbKey(a)]: Object.assign({}, carried(p, to.val.aspect), { meta: null }) }]); }); return up; };
+      for(let i = 0; ; i++){
+        check();
+        const r = await askAttach("back", { fileId: id }); if(r.gone) return "gone";
+        link = r.link; await fresh();
+        const back = {}, up = bring(), rest = {}; link.pairs.forEach(([a, b]) => { back[b] = a; });
+        link.scenes.forEach(([a, b]) => { const o = a === b && (to.val.order || {})[fbKey(b)]; if(o) rest["order/" + fbKey(a)] = o.map((k) => back[k]).filter(Boolean); if(a === b) rest["setLocks/" + fbKey(a)] = (to.val.setLocks || {})[fbKey(b)] || null; });
+        up.push(["", rest]); await writeParts(from.ref, up, check);
+        try{ check(); await askAttach("done", { fileId: id }); break; }
+        catch(err){
+          if(err.unsure){ const s = await askAttach("status", { fileId: id }).catch(() => ({ link: 1 })); if(!s.link) break; throw err; }
+          if(!err.again || i > 2) throw err;
+        }
+      }
+      // Off the script's list now. Anything drawn in the last seconds goes back too, then the copies there are cleared.
+      await fresh(); await writeParts(from.ref, bring(), () => {});
+      const clear = { ["joined/" + id]: null }, out = new Set(link.pairs.map((p) => p[1]));
+      out.forEach((b) => { clear["panels/" + fbKey(b)] = null; });
+      link.scenes.forEach(([a, b]) => { const o = (to.val.order || {})[fbKey(b)]; if(a === b){ clear["order/" + fbKey(b)] = null; clear["setLocks/" + fbKey(b)] = null; } else if(o) clear["order/" + fbKey(b)] = o.filter((k) => !out.has(k)); });
+      await to.ref.update(clear).catch(() => {});   // spare copies left behind do no harm
+      pingBoard(to); pingBoard(from);
+      return true;
+    });
+  }
+
+  /* Picking the script */
+  async function openAttach(){
+    if(mustWait()) return;
+    const shade = sceneBox("Attach to a script", `<h3>Attach to a script</h3>
+      <div class="hint">Pick the script this storyboard belongs to. You'll see how the scenes line up before anything changes.</div>
+      <input type="search" id="atFind" placeholder="Search scripts" aria-label="Search scripts" autocomplete="off">
+      <div class="binList atPick" id="atList" aria-live="polite"><div class="hint" style="margin:0">Loading your scripts…</div></div>
+      <div class="modalBtns"><button class="btn" type="button" data-c="no">Cancel</button></div>`);
+    const list = shade.querySelector("#atList"), find = shade.querySelector("#atFind"); shade.querySelector("form").onsubmit = (e) => e.preventDefault(); find.focus();
+    const [res, here] = await Promise.all([apiGet("list"), hubPid() ? S.boardRef.root.child("projects/" + hubPid() + "/scripts").once("value").then((s) => s.val() || {}, () => ({})) : {}]);
+    if(!shade.isConnected) return;
+    if(!res || res.ok === false){ list.innerHTML = `<div class="hint" style="margin:0">${escapeHtml((res && res.error) || "Couldn't load your scripts.")}</div>`; return; }
+    const all = (res.files || []).filter((f) => f.id !== S.fileId && !f.sbTo).map((f) => ({ id: f.id, name: (f.tp && f.tp.title) || String(f.name || "").replace(/\.json$/i, "") || "Untitled script", pages: Number(f.pages || (f.tp && f.tp.pages)) || 0, sb: !!f.hasStoryboard, here: !!here[f.id] }))
+      .sort((a, b) => (b.here - a.here) || a.name.localeCompare(b.name));
+    const draw = () => {
+      const q = find.value.trim().toLowerCase(), hits = all.filter((f) => f.name.toLowerCase().includes(q)); list.innerHTML = "";
+      let group = null;
+      hits.forEach((f) => {
+        if(hubPid() && group !== f.here){ group = f.here; const h = document.createElement("div"); h.className = "atGroup"; h.textContent = f.here ? "In this project" : "In your library"; list.appendChild(h); }
+        const b = document.createElement("button"); b.type = "button"; b.className = "atRow";
+        b.innerHTML = `<b>${escapeHtml(f.name)}</b><small>${escapeHtml([f.pages ? count(f.pages, "page") : "", f.sb ? "has a storyboard: yours joins it" : ""].filter(Boolean).join(" · "))}</small>`;
+        b.onclick = () => { shade.remove(); lineUp(f); }; list.appendChild(b);
+      });
+      if(!hits.length) list.innerHTML = `<div class="hint" style="margin:0">${all.length ? "No script has that name." : "There are no other scripts yet."}</div>`;
+    };
+    find.oninput = draw; draw();
+  }
+  /* How the scenes line up, to look over and change before confirming */
+  async function lineUp(f){
+    const shade = sceneBox("How the scenes line up", `<h3>Attach to “${escapeHtml(f.name)}”</h3><div class="hint" id="atWait" role="status">Reading the script's scenes…</div><div class="modalBtns"><button class="btn" type="button" data-c="no">Cancel</button></div>`);
+    let plan, board;
+    try{ [plan, board] = await Promise.all([askAttach("plan", { to: f.id }, 90000), otherBoard(f.id)]); }
+    catch(err){ if(shade.isConnected) shade.querySelector("#atWait").textContent = String((err && err.message) || err); return; }
+    if(!shade.isConnected) return;
+    const mine = plan.scenes.filter((x) => !x.removed), gone = plan.scenes.length - mine.length, match = LINE_UP.suggest(plan.scenes, plan.script), box = shade.querySelector("form"); box.classList.add("wide");
+    const drawnHere = (sc) => sc.shots.filter((k) => panelHasContent(k)).length, name = (s) => "SC " + s.no + " · " + placeOf(s);
+    box.innerHTML = `<h3>Attach to “${escapeHtml(plan.title)}”</h3>
+      <div class="hint">Check which of your scenes are scenes in the script. Your shots and drawings all come along, and the script's text doesn't change.</div>
+      <div class="binList" id="atScenes">${mine.map((sc, i) => `<div class="atPair"><div class="t">${escapeHtml(placeOf(sc))}<small>${count(sc.shots.length, "shot")}${drawnHere(sc) ? ", " + drawnHere(sc) + " drawn" : ""}</small></div>
+        <select data-i="${i}" aria-label="Where ${escapeHtml(placeOf(sc))} goes"><option value="">Keep as its own scene</option>${plan.script.map((s) => `<option value="${escapeHtml(s.key)}"${match[sc.key] === s.key ? " selected" : ""}>${escapeHtml(name(s))}</option>`).join("")}</select></div>`).join("")}</div>
+      <div class="hint" id="atSum" role="status" style="margin:12px 0 0"></div>
+      <details class="atOrder"><summary>See the finished board</summary><ol id="atOrder"></ol></details>
+      <div class="modalBtns"><button class="btn" type="button" data-c="no">Cancel</button><button class="btn primary" type="submit">Attach</button></div>`;
+    box.querySelector('[data-c="no"]').onclick = () => shade.remove();
+    const draw = () => {
+      const on = mine.filter((x) => match[x.key]).length, own = mine.length - on;
+      box.querySelector("#atSum").textContent = [on ? count(on, "scene") + (on === 1 ? " joins" : " join") + " the script's" : "", own ? count(own, "scene") + (own === 1 ? " stays" : " stay") + " as your own" : "", gone ? count(gone, "removed scene") + " can still be put back" : ""].filter(Boolean).join(", ") + ". "
+        + (on ? "Joined scenes take the script's heading. " : "") + "You can detach it later." + (hubPid() && !f.here ? " This script isn't in this project yet. Link it on the Scripts tab so your team can see the board." : "");
+      box.querySelector("#atOrder").innerHTML = LINE_UP.preview(plan.scenes, plan.script, match).map((r) => { const n = r.mine.reduce((t, x) => t + x.shots.length, 0);
+        return `<li${r.mine.length ? ' class="on"' : ""}>${escapeHtml(r.script ? name(r.script) : placeOf(r.mine[0]) + " (your own)")}${n ? `<small> + ${count(n, "shot")} of yours</small>` : ""}</li>`; }).join("");
+    };
+    box.querySelectorAll("select").forEach((el) => { el.onchange = () => { const k = mine[Number(el.dataset.i)].key; if(el.value) match[k] = el.value; else delete match[k]; draw(); }; });
+    draw();
+    box.onsubmit = async (e) => {
+      e.preventDefault(); shade.remove();
+      let made = null;
+      const ok = await structural("Attaching to “" + plan.title + "”… this can take a minute.", async () => {
+        S.scenes.forEach((x) => nobodyIn(x.n));
+        await holding(board.ref, async (check) => {
+          // The empty shot every scene starts with makes way for the storyboard's shots, unless someone has drawn on it or is about to
+          board.val = (await inTime(board.ref.once("value"), 20000, "The shared board isn't answering, so nothing was changed. Check your connection.")).val() || {};
+          const spare = plan.script.filter((s) => s.shots.length === 1 && Object.values(match).includes(s.key)).map((s) => s.shots[0]).filter((k) => !drawnOn((board.val.panels || {})[fbKey(k)]));
+          await nobodyDrawing(board, spare);
+          await stillOurs();
+          try{ made = (await askAttach("go", { to: f.id, match, after: LINE_UP.places(plan.scenes, plan.script, match), spare })).link; }
+          catch(err){ if(err.unsure) made = (await askAttach("status").catch(() => ({}))).link; if(!made) throw err; }
+          const from = { id: S.fileId, ref: S.boardRef, val: (await S.boardRef.once("value")).val() || {} }, to = Object.assign({}, board, { val: (await board.ref.once("value")).val() || {} });
+          await drawingsOver(made, from, to, check); pingBoard(to); pingBoard(from);
+        });
+      });
+      if(!made) return;
+      try{ localStorage.removeItem(SB_CACHE + S.fileId); localStorage.removeItem(SB_CACHE + f.id); if(ok) sessionStorage.setItem("Camp_SB_SAY", "Attached. Your scenes, shots and drawings are on this board now."); }catch(_e){}
+      if(ok){ S.leaving = true; await inTime(dropLock(), 10000, "").catch(() => {}); location.href = boardHref(f.id); } else setTimeout(() => location.reload(), 4000);   // the page then offers to finish it
+    };
+  }
+  /* The script's board: which storyboards are attached to it */
+  function openAttached(){
+    const shade = sceneBox("Attached storyboards", `<h3>Attached storyboards</h3><div class="hint">Detach one and its shots and drawings go back to it, as they are now. The script's own shots stay here.</div><div class="binList"></div>
+      <div class="modalBtns"><button class="btn" type="button" data-c="no">Close</button></div>`), list = shade.querySelector(".binList");
+    S.attached.forEach((x) => {
+      const r = document.createElement("div"); r.className = "binRow";
+      r.innerHTML = `<div class="t">${escapeHtml(x.name)}<small>${count(x.scenes, "scene")}, attached ${escapeHtml(new Date(x.at).toLocaleDateString())}</small></div><button class="btn" type="button">${x.st === "leaving" ? "Finish detaching" : "Detach"}</button>`;
+      r.querySelector("button").onclick = async () => {
+        shade.remove(); if(!(await sureDetach(x.name, S.title))) return;
+        if(await structural("Detaching “" + x.name + "”… this can take a minute.", async () => { await detachBoard(x.id); applyShotlistData(await readList()); })) notify("“" + x.name + "” is on its own again", false, 9000, { label: "Open it", go: () => { location.href = boardHref(x.id); } });
+      };
+      list.appendChild(r);
+    });
+    shade.querySelector('[data-c="no"]').focus();
+  }
+  const sureDetach = (name, script) => window.CampUI.confirm(`Detach “${name}” from “${script}”?\n\nIts scenes, shots and drawings go back to it, with everything changed since. Shots added to the script's own scenes stay with the script.`, "Detach");
+  /* The storyboard's own page while it's attached: where it is now, and the way back */
+  function showAttached(sl){
+    const at = S.attachedTo = sl.attachedTo;
+    document.body.classList.add("overviewView"); document.body.classList.remove("focusView");
+    sbLoadStep(null, 100); document.getElementById("loading").style.display = "none"; document.getElementById("app").style.display = "flex";
+    ["leftRail", "rightRail", "ratioSel", "exportBtn", "searchBox", "statusFilter"].forEach((id) => { document.getElementById(id).style.display = "none"; });
+    const half = at.st === "leaving" ? "It's part way through being detached. Nothing is lost." : !at.drawn ? "Its drawings haven't all been copied there yet. Nothing is lost." : "";
+    document.getElementById("main").innerHTML = `<div id="emptyBoard">
+        <div class="disp" style="font-size:18px;font-weight:600;color:#f2f0ec;">Attached to “${escapeHtml(at.title)}”</div>
+        <div style="max-width:420px;font-size:13px;line-height:1.5;">${half || "Its scenes, shots and drawings are on that script's storyboard. Work on them there."}</div>
+        <div class="atActs">${half ? `<button class="btn primary" type="button" id="atFinish">${at.st === "leaving" ? "Finish detaching" : "Finish copying"}</button>` : `<a class="btn primary" href="${escapeHtml(boardHref(at.to))}">Open the storyboard</a>`}
+          <button class="btn" type="button" id="atSwitch">Attach to a different script</button>${at.st === "leaving" ? "" : `<button class="btn" type="button" id="atDetach">Detach</button>`}</div>
+        <div id="atErr" role="status" style="max-width:420px;font-size:12.5px;line-height:1.5;"></div></div>`;
+    const el = (id) => document.getElementById(id), btns = [...document.querySelectorAll(".atActs button")];
+    const run = async (msg, fn) => {
+      if(__opBusy) return; __opBusy = true; btns.forEach((b) => { b.disabled = true; }); el("atErr").style.color = ""; el("atErr").textContent = msg;
+      try{ if(!S.boardRef) throw new Error("The shared board isn't reachable. Check your connection and reload."); const go = await holding(S.boardRef, fn); location.href = go || location.href; if(!go) location.reload(); }
+      catch(err){ el("atErr").style.color = "#ff9d8f"; el("atErr").textContent = String((err && err.message) || err); btns.forEach((b) => { b.disabled = false; }); }
+      __opBusy = false;
+    };
+    const leave = async (next) => {
+      if(at.st !== "leaving" && !(await sureDetach(S.title, at.title))) return;
+      await run("Detaching… this can take a minute.", async () => {
+        if((await detachBoard(S.fileId)) === "gone"){
+          if(!(await window.CampUI.confirm(`“${at.title}” or its Shot List isn't in Drive any more.\n\nDetach anyway? This storyboard goes back to how it was when you attached it. To keep later changes, put the script back from the Library's Bin first.`, "Detach anyway", true))) return "";
+          await askAttach("unlink");
+        }
+        try{ localStorage.removeItem(SB_CACHE + S.fileId); sessionStorage.setItem("Camp_SB_SAY", "Detached. This storyboard is on its own again."); if(next) sessionStorage.setItem("Camp_SB_NEXT", S.fileId); }catch(_e){}
+        return "";
+      });
+    };
+    el("atSwitch").onclick = () => leave(true);
+    if(el("atDetach")) el("atDetach").onclick = () => leave(false);
+    if(S.boardRef){ let first = true; S.boardRef.parent.child("storyboardPing").on("value", () => { if(first){ first = false; return; } if(!__opBusy) location.reload(); }); }   // detached or finished from the script's board
+    if(el("atFinish")) el("atFinish").onclick = () => (at.st === "leaving" ? leave(false) : run("Copying the drawings…", async () => { await finishAttach(S.fileId); return boardHref(at.to); }));
+  }
+  // After the board opens: a word about what just happened, the next step of a switch, and drawings still on their way
+  function attachNews(){
+    let say = "", next = "";
+    try{ say = sessionStorage.getItem("Camp_SB_SAY") || ""; next = sessionStorage.getItem("Camp_SB_NEXT") || ""; sessionStorage.removeItem("Camp_SB_SAY"); sessionStorage.removeItem("Camp_SB_NEXT"); }catch(_e){}
+    if(say) notify(say, false, 7000);
+    if(next === S.fileId && canAttach()) openAttach();
+    finishLate();
+  }
+  // Drawings that didn't all make it across come in now. If whoever started it still holds a board, this tries again when the hold has run out.
+  async function finishLate(){
+    for(let i = 0; i < 6; i++){
+      const late = S.attached.find((x) => !x.drawn && x.st === "on"); if(!late || !S.boardRef) return;
+      const free = !boardMoving() && !document.querySelector(".modalShade") && document.body.classList.contains("overviewView");
+      if(free && await structural("Bringing in the drawings from “" + late.name + "”…", async () => { await finishAttach(late.id); applyShotlistData(await readList()); }, true)){ notify("The drawings from “" + late.name + "” are here now", false, 7000); return; }
+      if(!i) notify("Some drawings from “" + late.name + "” are still on their way. Nothing is lost.", false, 7000);
+      await later(20000);
+    }
+  }
+
   // Shot names typed on the board. The Shot List numbers its rows itself and has nowhere to keep a name, so it's stored with
   // the drawing and shown here; sh.no is the Shot List's own number.
   function applyNames(){ S.shots.forEach((sh) => { const p = S.panelsCache[fbKey(sh.key)]; if(sh.no === undefined) sh.no = sh.shot || ""; sh.shot = (p && p.name) || sh.no; }); }
@@ -2802,6 +3118,7 @@ window.SB3D={
     S.scenes = sl.scenes || [];
     S.shots = sl.shots || [];
     S.removed = sl.removed || []; S.moved = Number(sl.moved) || 0; S.sceneEdits = !!sl.sceneEdits;
+    S.attach = !!sl.attach; S.attached = sl.attached || [];
     S.shots.forEach((sh) => { KEYS.FIELDS.forEach((f) => { const pe = __pendingEdits[sh.key + "|" + f]; if(pe) sh[f] = pe.v; }); });   // still on their way to the Sheet
     applyNames();
     S.shotsByScene = {};
@@ -4124,7 +4441,7 @@ window.SB3D={
   let __slSig = "", __slBusy = false, __slLast = 0, __slTimer = 0;
   const __pendingEdits = {};
   const DETAIL_FIELDS = { fShot:"shot", fSize:"size", fAngle:"angle", fMove:"move", fLens:"lens", fEquip:"equip", fStatus:"status", fCast:"cast", fDesc:"desc", fNotes:"notes" };
-  function shotlistSig(sl){ return JSON.stringify([sl.scenes || [], (sl.shots || []).map((x) => Object.assign({}, x, { shot: x.no === undefined ? x.shot : x.no, no: 0 })), sl.removed || [], sl.moved || 0, sl.sceneEdits || 0]); }
+  function shotlistSig(sl){ return JSON.stringify([sl.scenes || [], (sl.shots || []).map((x) => Object.assign({}, x, { shot: x.no === undefined ? x.shot : x.no, no: 0 })), sl.removed || [], sl.moved || 0, sl.sceneEdits || 0, sl.attach || 0, sl.attached || [], sl.attachedTo ? 1 : 0]); }
   function startShotlistWatch(){
     clearInterval(__slTimer);
     __slTimer = setInterval(() => refreshShotlist(false), 30000);
@@ -4159,8 +4476,13 @@ window.SB3D={
       });
       const sig = shotlistSig(sl);
       if(sig === __slSig) return false;
+      if(sl.attachedTo){   // attached to a script from somewhere else: this page now only says where it went
+        try{ localStorage.removeItem(SB_CACHE + S.fileId); }catch(_e){}
+        if(!__opBusy && !S.leaving) location.reload(); return false;
+      }
       __slSig = sig;
-      keepLostScenes(S.shots.concat(goneShots(S)), sl.shots.concat(goneShots(sl)));
+      const left = new Set([].concat(...S.attached.filter((x) => !(sl.attached || []).some((y) => y.id === x.id)).map((x) => x.own || [])));   // scenes that went home with a detached storyboard aren't lost
+      keepLostScenes(S.shots.concat(goneShots(S)).filter((x) => !left.has(KEYS.sceneKey(x.key))), sl.shots.concat(goneShots(sl)));
       const before = S.shots.find((x) => x.key === S.curShotKey);
       const camBefore = before ? { size: before.size || "", angle: before.angle || "", lens: before.lens || "" } : null;
       applyShotlistData(sl);

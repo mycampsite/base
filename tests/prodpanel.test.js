@@ -120,6 +120,14 @@ test("a scene deleted from the script comes off its day and is reported", () => 
   assert.deepStrictEqual(r.removed, [{ id: "gone", day: 1 }]);
   assert.deepStrictEqual(all(r.plan), [["s1"], ["s2"]]);
 });
+test("every scheduled scene leaving the script at once keeps the schedule as a version, and it can be put back", () => {
+  const cleared = P.syncWithScript(mk([["s1", "s2"], ["s3"]]), ["s1", "s2", "s3", "s4"], { scenes: [] }, "doc1");
+  assert.deepStrictEqual(all(cleared.plan), [[], []]);
+  const v = cleared.plan.versions[0]; assert.deepStrictEqual([v.auto, v.days.map((d) => d.scenes)], [true, [["s1", "s2"], ["s3"]]]);
+  P.saveVersion(cleared.plan, "Before restoring", "", 5, true);                 // what the panel does first: it takes the auto version's place
+  assert.deepStrictEqual(all(P.restoreVersion(cleared.plan, v)), [["s1", "s2"], ["s3"]]);
+  const some = P.syncWithScript(mk([["s1", "gone"]]), ["s1", "gone"], bd, "doc1"); assert.deepStrictEqual(some.plan.versions, []);
+});
 test("switching script saves the new script id", () => {
   const r = P.syncWithScript(mk([[]]), ["s1", "s2", "s3", "s4"], bd, "doc2");
   assert.strictEqual(r.save, true);

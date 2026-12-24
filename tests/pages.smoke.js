@@ -156,6 +156,32 @@ let BASE = "";
     const r = await p.evaluate(() => { const sh = document.querySelector('#scriptEditor .line[data-type="shot"]'), ac = document.querySelector('#scriptEditor .line[data-type="action"]'); if(!sh) return null; const a = getComputedStyle(sh), b = getComputedStyle(ac); return { text: sh.textContent, tt: a.textTransform, ml: a.marginLeft === b.marginLeft, scenes: document.querySelectorAll('#scriptEditor .line[data-type="scene"]').length }; });
     if(!r || r.text !== "CLOSE ON THE KNIFE" || r.tt !== "uppercase" || !r.ml || r.scenes !== before) throw new Error("shot: " + JSON.stringify(r) + " scenes before " + before);
   });
+  // What Word, Google Docs and Camp put on the clipboard, pasted into an empty script
+  const script = (p) => p.evaluate(() => Array.from(document.querySelectorAll("#scriptEditor .line")).filter((l) => l.dataset.cont !== "1").map((l) => l.dataset.type + "|" + l.innerHTML.replace(/&nbsp;/g, "\u00a0")));
+  const empty = (p) => p.evaluate(() => { const ed = document.getElementById("scriptEditor"); ed.querySelectorAll(".line").forEach((l, i) => { if(i) l.remove(); }); const l = ed.querySelector(".line"); l.dataset.type = "action"; l.textContent = ""; ed.focus(); getSelection().collapse(l, 0); });
+  const paste = (p, html, plain) => p.evaluate(([h, t]) => { const d = new DataTransfer(); if(h) d.setData("text/html", h); if(t) d.setData("text/plain", t); document.getElementById("scriptEditor").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }, [html, plain || ""]);
+  const PASTED = ["scene|INT. PUB - NIGHT", "action|", "action|Rain — a long line of it that Word wraps in its own file.  <b>BANG!</b>", "action|", "character|TOM", "parenthetical|(low)", "dialogue|Kitchen’s <i>closed</i>."];
+  await page(browser, "editor: scripts pasted from Word, Google Docs and Final Draft on a Mac come out as written", "/editor.html?fileId=f1", async (p) => {
+    const word = (t, l) => `<p class=MsoNormal style='${l ? "margin-left:" + l + "in" : ""}'><span\r\nlang=EN-US>${t}<o:p></o:p></span></p>\r\n`;
+    const gdoc = (t, l) => `<p dir="ltr" style="margin-left:${l || 0}pt;margin-top:0pt;margin-bottom:0pt;">${t}</p>`, g = (t, x) => `<span style="font-weight:400;font-style:normal;white-space:pre-wrap;${x || ""}">${t}</span>`;
+    const FROM = {
+      Word: "<html><head><style><!--\np.MsoNormal{margin:0in;font-size:12.0pt;}\n@page WordSection1{size:8.5in 11.0in;}\n--></style></head><body>" + word("INT. PUB - NIGHT") + word("&nbsp;") + word("Rain — a long line of it that Word\r\nwraps in its own file.&nbsp; <b>BANG!</b>") + word("&nbsp;") + word("TOM", 2) + word("(low)", 1.5) + word("Kitchen’s <i>closed</i>.", 1) + "</body></html>",
+      "Google Docs": `<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-1">` + gdoc(g("INT. PUB - NIGHT")) + "<br />" + gdoc(g("Rain — a long line of it that Word wraps in its own file.  ") + g("BANG!", "font-weight:700;")) + "<br />" + gdoc(g("TOM"), 144) + gdoc(g("(low)"), 108) + gdoc(g("Kitchen’s ") + g("closed", "font-style:italic;") + g("."), 72) + "</b>",
+      "Final Draft on a Mac": `<!DOCTYPE html><html><head><style type="text/css">p.p1 {margin: 24.0px 0.0px 0.0px 0.0px} p.p2 {margin: 12.0px 0.0px 0.0px 0.0px} p.p3 {margin: 12.0px 0.0px 0.0px 144.0px} p.p4 {margin: 0.0px 0.0px 0.0px 108.0px} p.p5 {margin: 0.0px 0.0px 0.0px 72.0px}</style></head><body><p class="p1">INT. PUB - NIGHT</p>\n<p class="p2">Rain — a long line of it that Word wraps in its own file.<span class="Apple-converted-space">\u00a0 </span><b>BANG!</b></p>\n<p class="p3">TOM</p>\n<p class="p4">(low)</p>\n<p class="p5">Kitchen’s <i>closed</i>.</p></body></html>`
+    };
+    for(const k in FROM){ await empty(p); await paste(p, FROM[k]); const got = await script(p); if(JSON.stringify(got) !== JSON.stringify(PASTED)) throw new Error(k + " came out as\n" + got.join("\n")); }
+  });
+  await page(browser, "editor: Select All, copy and paste gives another script the same lines", "/editor.html?fileId=f1", async (p) => {
+    await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await paste(p, "", ""); await empty(p); await paste(p, "", "Int. pub - night\n\nSHE");
+    await p.evaluate(() => { const ls = document.querySelectorAll("#scriptEditor .line"); ls[0].textContent = "Int. pub - night"; ls[2].innerHTML = "SHE waits.  <b>Not</b> a name — “ok”."; ls[2].after(Object.assign(ls[2].cloneNode(false), { textContent: "MAGGIE" })); ls[2].nextSibling.dataset.id = "own"; ls[2].nextSibling.dataset.type = "shot"; });
+    const was = await script(p);
+    await p.evaluate(() => { document.getElementById("scriptEditor").focus(); getSelection().collapse(document.querySelector("#scriptEditor .line").firstChild, 0); });
+    await p.keyboard.press("Control+a"); await p.keyboard.press("Control+c"); await p.waitForTimeout(200);
+    await p.goto(BASE + "/editor.html?fileId=f2"); await p.waitForTimeout(2000); await p.evaluate(() => { document.getElementById("scriptEditor").focus(); getSelection().collapse(document.querySelector("#scriptEditor .line").firstChild, 0); });
+    await p.keyboard.press("Control+a"); await p.keyboard.press("Control+v"); await p.waitForTimeout(400);
+    const got = await script(p); if(was.length !== 4 || JSON.stringify(got) !== JSON.stringify(was)) throw new Error("expected\n" + was.join("\n") + "\ngot\n" + got.join("\n"));
+  });
   await page(browser, "editor: Australian spellcheck flags color and teh, not realise or colour", "/editor.html?fileId=f1", async (p) => {
     await p.evaluate(() => { const l = [...document.querySelectorAll("#scriptEditor .line")].find((x) => x.dataset.type === "action"); l.textContent = "We realise the colour is wrong, the color teh."; });
     await p.waitForFunction(() => window.CampSpell && window.CampSpell.refresh, null, { timeout: 8000 });
@@ -322,6 +348,22 @@ let BASE = "";
     await p.click("#exportBtn"); await p.waitForTimeout(300);
     await expect(p, () => document.getElementById("preview").classList.contains("exporting"), "the export preview");
   });
+  await page(browser, "plan panel: each script keeps its own schedule when you switch, and when one leaves the project", "/tests/fixtures/plan.html?popout=1", async (p) => {
+    await p.evaluate(() => {
+      const hub = __CampHub, pr = hub.project(), one = doc.lines.filter((l) => l.type === "scene").map((l) => l.id), two = { title: { title: "TWO" }, meta: {}, pageSettings: {}, lines: [L("scene", "EXT. BEACH - DAY"), L("action", "Waves.")] };
+      window.__ids = ["f1", "f2"]; pr.scripts = { f1: true, f2: true }; pr.production.days = [{ id: "d1", scenes: one.slice(0, 2) }, { id: "d2", scenes: [one[2]] }];
+      hub.scriptIds = () => window.__ids; hub.scriptTitle = (id) => (id === "f1" ? "ONE" : "TWO"); hub.ripGet = async (q) => q.action === "load" ? { ok: true, doc: q.fileId === "f2" ? two : doc } : { ok: true, shots: [] };
+      hub.writeProduction = async (pid, plan) => { const at = CampProduction.planPlace(pr, plan.scriptId), v = Object.assign(JSON.parse(JSON.stringify(plan)), { updatedAt: Date.now() }); if(at === "production") pr.production = v; else (pr.schedules = pr.schedules || {})[plan.scriptId] = v; CampProdPanel.render("p1"); };
+      CampProdPanel.render("p1");
+    });
+    const placed = () => p.evaluate(() => { const pr = __CampHub.project(), n = (x) => x ? x.days.map((d) => (d.scenes || []).length).join("/") : "none"; return pr.production.scriptId + " " + n(pr.production) + ", " + n((pr.schedules || {}).f2); });
+    const is = async (want) => { await p.waitForTimeout(500); const got = await placed(); if(got !== want) throw new Error("expected " + want + ", got " + got); };
+    await is("f1 2/1, none");
+    await p.selectOption("[data-s=script]", "f2"); await is("f1 2/1, none"); await p.click("[data-a=start]"); await is("f1 2/1, 1");
+    await p.selectOption("[data-s=script]", "f1"); await is("f1 2/1, 1"); await expect(p, () => document.querySelectorAll(".sbRow[data-sid]").length >= 3, "the first script's strips again");
+    await p.evaluate(() => { window.__ids = ["f2"]; CampProdPanel.render("p1"); }); await is("f1 2/1, 1");
+    await p.evaluate(() => { window.__ids = ["f1", "f2"]; CampProdPanel.render("p1"); }); await is("f1 2/1, 1");
+  });
   await page(browser, "plan panel: cast types and places with areas", "/tests/fixtures/plan.html?popout=1", async (p) => {
     await p.evaluate(() => CampProdPanel.render("p1")); await p.waitForTimeout(600); await p.evaluate(() => CampProdPanel.render("p1")); await p.waitForTimeout(300);
     await p.click('[data-sb=sec][data-v=cast]'); await p.waitForTimeout(300);
@@ -424,6 +466,21 @@ let BASE = "";
     await expect(p, () => Array.from(document.querySelectorAll('.sbDayWrap[data-day="0"] .sbTag.warn')).some((x) => /Unavailable/.test(x.textContent)), "the strip tagged Unavailable");
     await expect(p, () => /to check/.test((document.querySelector('.sbDayWrap[data-day="0"] .sbDW') || {}).textContent || ""), "Day 1 flagged");
   });
+  await page(browser, "breakdown: Sync sends the script as it is saved now, not the copy the page opened with", "/tests/fixtures/bd.html", async (p) => {
+    await p.waitForTimeout(800);
+    const got = await p.evaluate(async () => {
+      await CampBdPanel.reloadScript("f1");   // the page holds a copy
+      const was = await CampBdPanel.payload("p1", "f1"), id = doc.lines.find((l) => l.type === "scene").id, hub = window.__CampHub, get = hub.ripGet, saved = JSON.parse(JSON.stringify(doc)); let reads = 0;
+      saved.lines.splice(1, 0, { id: "zz1", type: "action", runs: [{ t: "An elephant and a dog run past." }] });
+      const now = Date.now; Date.now = () => now() + 60000;   // a minute later
+      hub.ripGet = async (q) => { if (q.action === "load") { reads++; return { ok: true, doc: saved }; } return get(q); };
+      const [a, b] = await Promise.all([CampBdPanel.payload("p1", "f1"), CampBdPanel.payload("p1", "f1")]);
+      Date.now = () => now() + 120000; hub.ripGet = async () => { throw new Error("offline"); };
+      const off = await CampBdPanel.payload("p1", "f1"); Date.now = now; hub.ripGet = get;
+      return { dog: a.scenes[id].f.includes("animals") && b.scenes[id].f.includes("animals"), changed: a.scenes[id].t !== was.scenes[id].t, reads, offline: !!off && off.scenes[id].t === was.scenes[id].t };
+    });
+    if (!(got.dog && got.changed && got.reads === 1 && got.offline)) throw new Error("expected the saved script read once and sent, and the page's own copy when it can't be read: " + JSON.stringify(got));
+  });
   await page(browser, "versions: save, change, compare and restore", "/tests/fixtures/plan.html?popout=1", async (p) => {
     await p.evaluate(() => { localStorage.clear(); CampProdPanel.render("p1"); });
     await p.waitForTimeout(800); await p.evaluate(() => CampProdPanel.render("p1")); await p.waitForTimeout(300);
@@ -461,6 +518,12 @@ let BASE = "";
     await p.click("[data-tool=note]"); await p.mouse.click(cx + 150, cy + 80); await p.waitForTimeout(150);
     await p.keyboard.type("Key light from window"); await p.keyboard.press("Escape"); await p.waitForTimeout(200);
     await expect(p, () => { const L = Object.values(__CampHub.project().layouts)[0]; return Object.values(L.items).some((i) => i.t === "note" && /Key light/.test(i.text)); }, "a sticky note with text");
+    const was = await p.evaluate(() => JSON.stringify(__CampHub.project().layouts));
+    await p.click("[data-lymore]"); await p.click("[data-m=del]"); await p.waitForTimeout(200);
+    await expect(p, () => !document.querySelector(".lyCard") && !document.querySelector("[data-ly=bin]").hidden, "a deleted layout leaves the list, and the Bin shows");
+    await p.click("[data-ly=bin]"); await p.click(".cbRow [data-b=back]"); await p.waitForTimeout(200);
+    await expect(p, () => !!document.querySelector(".lyCard.on") && document.querySelector("[data-ly=bin]").hidden, "put back from the Bin");
+    if(await p.evaluate(() => JSON.stringify(__CampHub.project().layouts)) !== was) throw new Error("the layout came back different");
     void items;
   });
   await page(browser, "layouts: a hostile colour, angle or link from a teammate is not drawn or opened", "/tests/fixtures/layouts.html", async (p) => {
@@ -498,6 +561,24 @@ let BASE = "";
     await expect(p, () => !!document.querySelector(".catChip .ci") && !!document.querySelector("tr.grp .ci"), "category icons in the Elements view");
     await p.click('[data-a=view][data-v=reports]'); await p.waitForTimeout(300);
     await expect(p, () => !!document.querySelector(".rp h4 .ci"), "category icons on the reports");
+  });
+  await page(browser, "breakdown categories: add one, tag with it, rename, hide, remove and put back, its tag kept throughout", "/tests/fixtures/bd.html", async (p) => {
+    await p.evaluate(() => { localStorage.clear(); CampBdPanel.setMode(true); CampBdPanel.render("p1"); });
+    await p.waitForTimeout(700); await p.evaluate(() => CampBdPanel.render("p1")); await p.waitForTimeout(300);
+    const row = (id, x) => `.bcRow[data-id="${id}"] ${x}`, names = () => p.evaluate(() => __CampHub.project().breakdown["@cats"].names);
+    await p.click("#bdctl [data-a=cats]"); await p.waitForTimeout(100);
+    await p.fill("#bcNew", "Drones"); await p.keyboard.press("Enter"); await p.waitForTimeout(300);
+    const id = Object.keys(await names())[0];
+    await expect(p, () => { const r = [...document.querySelectorAll(".bcRow")].pop().getBoundingClientRect(), l = document.querySelector(".bcList").getBoundingClientRect(); return r.bottom <= l.bottom + 1; }, "the new category in view");
+    await p.fill(row("props", ".bcName"), "Hand props"); await p.keyboard.press("Tab"); await p.click(row("wardrobe", "[data-b=hide]")); await p.waitForTimeout(200);
+    await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+    await expect(p, () => { const o = [...document.querySelectorAll("#bdQCat option")].map((x) => x.textContent); return !document.getElementById("bdCats") && o.includes("Drones") && o.includes("Hand props") && !o.includes("Props") && !o.includes("Wardrobe"); }, "the category list as set up");
+    await p.selectOption("#bdQCat", id); await p.fill("#bdQuick", "survey drone"); await p.keyboard.press("Enter"); await p.waitForTimeout(300);
+    await expect(p, () => /Drones/.test(document.querySelector(".bdSheet").innerText) && /Survey drone/i.test(document.querySelector(".bdSheet").innerText), "an element in the new category");
+    await p.click("#bdctl [data-a=cats]"); await p.waitForTimeout(100); await p.click(row(id, "[data-b=more]")); await p.click(row(id, "[data-b=remove]")); await p.waitForTimeout(300);
+    await expect(p, () => !/Survey drone/i.test(document.querySelector(".bdSheet").innerText) && /survey drone/.test(JSON.stringify(__CampHub.project().breakdown)), "removed from the sheet, its tag still stored");
+    await p.click(`.bcGone [data-id="${id}"] [data-b=back]`); await p.waitForTimeout(300);
+    await expect(p, () => /Survey drone/i.test(document.querySelector(".bdSheet").innerText), "the tag back with its category");
   });
   await page(browser, "breakdown panel: sheets, add and remove an element, elements manager", "/tests/fixtures/bd.html", async (p) => {
     await p.evaluate(() => { localStorage.clear(); CampBdPanel.setMode(true); CampBdPanel.render("p1"); });

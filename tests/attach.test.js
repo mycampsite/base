@@ -1,0 +1,20 @@
+// Lining a storyboard up with a script. Run: node tests/attach.test.js
+"use strict";
+const assert = require("assert"), A = require("../attach.js");
+let n = 0; const t = (name, fn) => { fn(); n++; };
+const sc = (key, ie, set, dn, more) => Object.assign({ key, ie, set, dn }, more || {});
+const script = [sc("a", "INT", "KITCHEN", "Day"), sc("b", "EXT", "BEACH", "Night"), sc("c", "INT", "HOUSE - KITCHEN", "Night"), sc("d", "EXT", "BEACH", "Day")];
+t("same place, inside or out and time of day decide", () => assert.deepStrictEqual(A.suggest([sc("1", "EXT", "beach", "Day"), sc("2", "INT", "Kitchen", "Day")], script), { 1: "d", 2: "a" }));
+t("each script scene is used once", () => assert.deepStrictEqual(A.suggest([sc("1", "INT", "KITCHEN", "Day"), sc("2", "INT", "KITCHEN", "Day")], script), { 1: "a", 2: "c" }));
+t("no guess when nothing is alike", () => assert.deepStrictEqual(A.suggest([sc("1", "INT", "MOON", "Day"), sc("2", "INT", "", "Day"), sc("3", "INT", "BE", "Day")], script), {}));
+t("a scene renamed on the script's board is known by either name", () => assert.deepStrictEqual(A.suggest([sc("1", "INT", "PUB", "Day")], [sc("a", "INT", "THE OLD BAR", "Day", { was: "PUB" })]), { 1: "a" }));
+t("removed scenes are left alone", () => assert.deepStrictEqual(A.suggest([sc("1", "INT", "KITCHEN", "Day", { removed: true })], script), {}));
+t("accents and punctuation", () => assert.ok(A.alike(sc("1", "INT", "Café, “Étoile”", "Day"), sc("2", "INT", "CAFÉ ÉTOILE", "Day")) === 5.5));
+const three = [sc("0", "INT", "X", "Day"), sc("1", "INT", "KITCHEN", "Day"), sc("2", "INT", "DREAM", "Day"), sc("3", "INT", "DREAM TWO", "Day")];
+t("its own scenes keep their neighbours", () => assert.deepStrictEqual(A.places(three, script, { 1: "b" }), { 0: "a", 2: "b", 3: "2" }));
+t("in front of the script's first scene", () => assert.deepStrictEqual(A.places(three, script, { 1: "a" }), { 0: "", 2: "a", 3: "2" }));
+t("nothing lines up: they go last", () => { assert.deepStrictEqual(A.places(three, script, {}), {}); assert.deepStrictEqual(A.preview(three, script, {}).map((r) => (r.script || r.mine[0]).key), ["a", "b", "c", "d", "0", "1", "2", "3"]); });
+t("the order shown is the order asked for", () => assert.deepStrictEqual(A.preview(three, script, { 1: "b" }).map((r) => (r.script || r.mine[0]).key), ["a", "0", "b", "2", "3", "c", "d"]));
+t("two scenes on one of the script's", () => assert.deepStrictEqual(A.preview(three, script, { 1: "b", 2: "b" })[2].mine.map((x) => x.key), ["1", "2"]));
+t("an empty script", () => assert.strictEqual(A.preview(three, [], {}).length, 4));
+console.log(n + " attach checks passed");

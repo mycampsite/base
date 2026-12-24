@@ -651,7 +651,7 @@ function openTurn(nid, kind){
   closeMenu(); closeDlg();
   const hub = H(), p = proj(), n = L.getNote(ideas(), nid, me()); if(!n || !p || !canEdit()) return;
   const scripts = (hub.scriptIds ? hub.scriptIds(p) : []).map((id) => ({ id, name: hub.scriptTitle ? hub.scriptTitle(id) : "Script" })).sort((a, b) => a.name.localeCompare(b.name));
-  const owner = !!(hub.isOwner && hub.isOwner(p)), board = boardReady();
+  const canStart = !!hub.startScript, board = boardReady();
   kind = kind || "scene";
   const kinds = [["scene", "A scene in the script"]].concat(board ? [["cast", "A role on the Board"], ["loc", "A location on the Board"]] : []);
   const opt = (list, v) => list.map((x) => `<option value="${esc(x[0])}"${x[0] === v ? " selected" : ""}>${esc(x[1])}</option>`).join("");
@@ -661,14 +661,14 @@ function openTurn(nid, kind){
       `<label>Where<input name="where" type="text" maxlength="80" placeholder="The old shed" autocomplete="off"></label><div class="idPrev" data-prev aria-label="Scene heading"></div>` +
       (scripts.length > 1 ? `<label>Script<select name="script">${opt(scripts.map((s) => [s.id, s.name]))}</select></label>` : "") +
       (scripts.length ? `<p>Camp copies this heading with the idea under it. In the script, click where the scene belongs and paste. Nothing is added to the script until you paste it.</p>`
-        : `<p>This project has no script yet. ${owner && hub.startScript ? "Start one with this scene as its first, or just copy the scene for later." : "An owner can start one on the Scripts tab. You can copy the scene for later."}</p>`);
+        : `<p>This project has no script yet. ${canStart ? "Start one with this scene as its first, or just copy the scene for later." : "An owner can start one on the Scripts tab. You can copy the scene for later."}</p>`);
   } else {
     body = `<label>Name<input name="name" type="text" maxlength="60" placeholder="${kind === "cast" ? "Radio host" : "The old shed"}" autocomplete="off"></label>` +
       `<p>It’s added to the Board as your own ${kind === "cast" ? "role" : "location"}, with this idea as its brief.</p>`;
   }
   const acts = kind === "scene"
     ? (scripts.length ? `<button type="button" class="idBtn" data-a="copy">Just copy</button><button type="submit" class="idBtn pri">Copy and open the script</button>`
-      : `<button type="button" class="idBtn${owner && hub.startScript ? "" : " pri"}" data-a="copy">${owner && hub.startScript ? "Just copy" : "Copy the scene"}</button>` + (owner && hub.startScript ? `<button type="submit" class="idBtn pri">Start a script with this scene</button>` : ""))
+      : `<button type="button" class="idBtn${canStart ? "" : " pri"}" data-a="copy">${canStart ? "Just copy" : "Copy the scene"}</button>` + (canStart ? `<button type="submit" class="idBtn pri">Start a script with this scene</button>` : ""))
     : `<button type="submit" class="idBtn pri">Add to the Board</button>`;
   const el = shade(`<div class="idDH"><h2>${kinds.length > 1 ? "Turn this idea into…" : "Turn this idea into a scene"}</h2><span class="idMeta"></span><button type="button" class="idIc line" data-a="x" aria-label="Close">${ICON.x}</button></div>` +
     `<div class="idQuote">${esc(n.text || noteTitle(n))}</div>` +

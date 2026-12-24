@@ -4,6 +4,7 @@
    coloured in the script by category. Nothing is written into the script itself: tags go into this device's
    copy of the breakdown plus a queue the hub uploads to the team (bdpanel.js), and the colours are drawn with the browser's
    highlight layer, so printing, exports and the saved script are untouched.
+   The categories are the project's own list (elements.js setCats). "+ New" makes one without leaving the script.
    View › Show Breakdown Tags (Ctrl/Cmd+Alt+T) colours every active tag, suggestions included, with a key.
    Needs: breakdown.js, elements.js. Works on editor.html. */
 (function(){
@@ -24,6 +25,12 @@ function save(st){ lsSet(STORE_KEY, JSON.stringify(st || {})); }
 // The hub uploads these to the team's copy (Breakdown tab) the next time it's open, or straight away if it is
 const PEND_KEY = "Camp_BD_PENDING_V1_" + fileId;
 function queue(op){ op = Object.assign({ at: Date.now() }, op); try{ const l = JSON.parse(lsGet(PEND_KEY) || "[]"); (Array.isArray(l) ? l : []).push(op); lsSet(PEND_KEY, JSON.stringify(l.slice(-500))); }catch(_e){ lsSet(PEND_KEY, JSON.stringify([op])); } }
+/* The project's categories (its own ones, new names, colours and order), as the hub last saw them, plus any made here that the hub
+   hasn't shared yet. This page never talks to the database: the hub writes the first and uploads the second (bdpanel.js useCats). */
+const CATS_KEY = "Camp_BD_CATS_V1_" + fileId, NEWCATS_KEY = "Camp_BD_NEWCATS_V1_" + fileId, HUB = new URLSearchParams(location.search).get("hub") || "";
+const lsObj = (k) => { try{ const v = JSON.parse(lsGet(k) || "{}"); return v && typeof v === "object" ? v : {}; }catch(_e){ return {}; } };
+function catsRaw(){ const n = lsObj(NEWCATS_KEY), out = {}; Object.keys(n).forEach((id) => { if(n[id] && n[id].v) out[id] = n[id].v; }); return Object.assign(out, lsObj(CATS_KEY)); }
+E.setCats(catsRaw());
 const showColours = () => lsGet(SHOW_KEY) === "1";
 
 /* ---------- styles ---------- */
@@ -41,6 +48,10 @@ const css = `
 .bdtPop .cats button i{ width:9px; height:9px; border-radius:50%; background:var(--cc); display:block; }
 .bdtPop .cats button.on{ background:var(--cc); border-color:var(--cc); color:#111; font-weight:700; }
 .bdtPop .cats button.on i{ background:#111; }
+.bdtPop .cats button.new{ border-style:dashed; }
+.bdtPop .newCat{ display:flex; gap:6px; margin-top:6px; } .bdtPop .newCat input{ flex:1; min-width:0; }
+.bdtPop .newCat button{ font:inherit; font-size:12.5px; color:inherit; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); border-radius:8px; padding:0 11px; cursor:pointer; }
+.bdtPop .bad{ color:#ff8b83; font-size:12px; margin-top:4px; }
 .bdtPop .acts{ display:flex; gap:6px; margin-top:10px; align-items:center; }
 .bdtPop .acts button{ font:inherit; font-size:12.5px; color:inherit; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); border-radius:8px; height:28px; padding:0 11px; cursor:pointer; }
 .bdtPop .acts .primary{ background:#ececf0; color:#111; border-color:#ececf0; font-weight:600; }
@@ -49,10 +60,16 @@ const css = `
 .bdtPop .have span{ display:inline-flex; align-items:center; gap:3px; border:1px solid var(--cc); background:color-mix(in srgb, var(--cc) 16%, #1c1d21); border-radius:7px; padding:1px 3px 1px 7px; font-size:12px; }
 .bdtPop .have button{ border:0; background:none; color:inherit; opacity:.65; cursor:pointer; padding:0 3px; }
 .bdtPop .have button:hover{ opacity:1; }
-.bdtPop .none{ opacity:.5; font-size:12px; }
-${E.CATS.map((c) => `::highlight(bd-${c.id}){ background-color:${c.color}4d; color:inherit; text-decoration:underline 2px ${c.color}; text-underline-offset:3px; text-decoration-skip-ink:none; }`).join("\n")}
-@media print{ ${E.CATS.map((c) => `::highlight(bd-${c.id}){ background-color:transparent; text-decoration:none; }`).join(" ")} }`;
+.bdtPop .none{ opacity:.5; font-size:12px; }`;
 const style = document.createElement("style"); style.textContent = css; document.head.appendChild(style);
+// How each category's words are coloured, made again when the categories change
+const hues = document.createElement("style"); document.head.appendChild(hues);
+function paintHues(){
+  hues.textContent = E.CATS.map((c) => `::highlight(bd-${c.id}){ background-color:${c.color}4d; color:inherit; text-decoration:underline 2px ${c.color}; text-underline-offset:3px; text-decoration-skip-ink:none; }
+::highlight(bds-${c.id}){ background-color:${c.color}2e; text-decoration:underline 1px dashed ${c.color}; text-underline-offset:3px; }`).join("\n") +
+    "\n@media print{ " + E.CATS.map((c) => `::highlight(bd-${c.id}){ background-color:transparent; text-decoration:none; } ::highlight(bds-${c.id}){ background-color:transparent; text-decoration:none; }`).join(" ") + " }";
+}
+paintHues();
 
 /* ---------- where in the script are we? ---------- */
 // The scene a line belongs to: the heading line's id (the same key the Breakdown tab uses), or "n1" before the first heading
@@ -88,23 +105,26 @@ btn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" str
 btn.title = "Tag for the breakdown (Ctrl/Cmd+Alt+B)";
 const pop = document.createElement("div"); pop.className = "bdtPop"; pop.hidden = true;
 document.body.appendChild(btn); document.body.appendChild(pop);
-let cur = null, cat = lsGet(LAST_KEY) && E.CAT[lsGet(LAST_KEY)] ? lsGet(LAST_KEY) : "props";
+const shownCat = (id) => E.CATS.some((c) => c.id === id);
+let cur = null, cat = lsGet(LAST_KEY) || "props", naming = false, nameErr = "";
 
 function canTag(){ const ed = editor(); return !!ed && ed.isContentEditable && !document.body.classList.contains("notesMode"); }
 function haveInScene(sk){
   const st = load(), out = [];
   (st.tags && st.tags[sk] || []).forEach((t) => {
     const k = E.resolve(st.alias || {}, E.key(t.c, t.n)), c = k.split("|")[0];
-    if(E.CAT[c]) out.push({ k0: E.key(t.c, t.n), c: c, n: (st.names && st.names[k]) || t.n });
+    if(shownCat(c)) out.push({ k0: E.key(t.c, t.n), c: c, n: (st.names && st.names[k]) || t.n });
   });
   return out;
 }
 function drawPop(){
   const sk = cur.sk, have = haveInScene(sk);
+  if(!shownCat(cat)) cat = shownCat("props") ? "props" : (E.CATS.find((c) => c.id !== "cast") || E.CATS[0]).id;
   pop.style.setProperty("--ct", E.CAT[cat].color);
   pop.innerHTML = `<div class="hd">Tag for breakdown<small>${esc(sceneTitle(sk))}</small><button type="button" data-a="close" aria-label="Close">✕</button></div>
     <label for="bdtName">Element</label><input type="text" id="bdtName" maxlength="60" value="${esc(cur.name)}" placeholder="What is it? (e.g. Shotgun)" autocomplete="off">
-    <label>Category</label><div class="cats">${E.CATS.map((c) => `<button type="button" data-c="${c.id}" class="${c.id === cat ? "on" : ""}" style="--cc:${c.color}"><i></i>${esc(c.short)}</button>`).join("")}</div>
+    <label>Category</label><div class="cats">${E.CATS.map((c) => `<button type="button" data-c="${c.id}" class="${c.id === cat ? "on" : ""}" style="--cc:${c.color}"><i></i>${esc(c.short)}</button>`).join("")}${HUB && !naming ? `<button type="button" class="new" data-a="newcat">+ New</button>` : ""}</div>
+    ${naming ? `<div class="newCat"><input type="text" id="bdtNewCat" maxlength="32" placeholder="New category, like Drones" autocomplete="off" aria-label="New category"><button type="button" data-a="mkcat">Create</button><button type="button" data-a="nocat" aria-label="Cancel">✕</button></div>${nameErr ? `<div class="bad" role="alert">${esc(nameErr)}</div>` : ""}` : ""}
     <div class="acts"><button type="button" class="primary" data-a="add">Add to scene</button><button type="button" data-a="close">Done</button>${canHighlight ? `<label><input type="checkbox" data-a="show"${showColours() ? " checked" : ""}> Show tags</label>` : ""}</div>
     <label>Tagged in this scene</label>${have.length ? `<div class="have">${have.map((h) => `<span style="--cc:${E.CAT[h.c].color}" title="${esc(E.CAT[h.c].label)}">${esc(h.n)}<button type="button" data-a="rm" data-k="${esc(h.k0)}" aria-label="Remove ${esc(h.n)}">✕</button></span>`).join("")}</div>` : `<div class="none">Nothing tagged by hand yet. The sheet also fills in suggestions on its own.</div>`}`;
 }
@@ -128,7 +148,22 @@ function open(){
   btn.hidden = true; pop.hidden = false; drawPop(); place();
   setTimeout(() => { const i = pop.querySelector("#bdtName"); if(i){ i.focus(); i.select(); } }, 10);
 }
-function close(){ pop.hidden = true; cur = null; }
+function close(){ pop.hidden = true; cur = null; naming = false; nameErr = ""; }
+// A category made while tagging: used here straight away, and shared with the project the next time the hub is open (or now, if it is)
+function redraw(focus){ const i = pop.querySelector("#bdtName"); if(i) cur.name = i.value; drawPop(); place(); const f = pop.querySelector(focus); if(f) f.focus(); }
+// Redraw after another tab's change without taking the cursor out of the name being typed
+function refresh(){
+  const i = pop.querySelector("#bdtName"), at = i && document.activeElement === i ? [i.selectionStart, i.selectionEnd] : null;
+  redraw(at ? "#bdtName" : "#none");
+  if(at) pop.querySelector("#bdtName").setSelectionRange(at[0], at[1]);
+}
+function makeCat(){
+  const i = pop.querySelector("#bdtNewCat"), r = E.newCat(catsRaw(), i ? i.value : "");
+  if(r.err){ const was = i ? i.value : ""; nameErr = r.err; redraw("#bdtNewCat"); const j = pop.querySelector("#bdtNewCat"); if(j) j.value = was; return; }
+  const n = lsObj(NEWCATS_KEY); n[r.id] = { pid: HUB, v: r.v }; lsSet(NEWCATS_KEY, JSON.stringify(n));
+  takeCats(); cat = r.id; lsSet(LAST_KEY, cat); naming = false; nameErr = ""; redraw("#bdtName");
+}
+function takeCats(){ clearAll(); E.setCats(catsRaw()); paintHues(); lastKeyHtml = ""; }
 function add(){
   const i = pop.querySelector("#bdtName"), name = i ? i.value.trim() : "";
   if(!name){ if(i) i.focus(); return; }
@@ -146,6 +181,9 @@ pop.addEventListener("click", (e) => {
   if(c){ cat = c.dataset.c; lsSet(LAST_KEY, cat); drawPop(); const i = pop.querySelector("#bdtName"); if(i){ i.focus(); } return; }
   const a = e.target.closest("[data-a]"); if(!a) return;
   if(a.dataset.a === "close") close();
+  else if(a.dataset.a === "newcat"){ naming = true; redraw("#bdtNewCat"); }
+  else if(a.dataset.a === "nocat"){ naming = false; nameErr = ""; redraw("#bdtName"); }
+  else if(a.dataset.a === "mkcat") makeCat();
   else if(a.dataset.a === "add") add();
   else if(a.dataset.a === "rm"){ save(E.untag(load(), cur.sk, a.dataset.k)); queue({ t: "untag", sk: cur.sk, k: a.dataset.k }); drawPop(); paint(); }
 });
@@ -153,6 +191,7 @@ pop.addEventListener("change", (e) => { if(e.target.dataset && e.target.dataset.
 pop.addEventListener("keydown", (e) => {
   e.stopPropagation();
   if(e.key === "Enter" && e.target.id === "bdtName"){ e.preventDefault(); add(); }
+  else if(e.key === "Enter" && e.target.id === "bdtNewCat"){ e.preventDefault(); makeCat(); }
   else if(e.key === "Escape"){ e.preventDefault(); close(); const ed = editor(); if(ed) ed.focus(); }
 });
 document.addEventListener("mousedown", (e) => { if(!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) close(); }, true);
@@ -255,8 +294,7 @@ style.textContent += `
 .bdtKey .bdtCs button small{ opacity:.6; }
 .bdtKey .bdtCs button.off{ opacity:.4; text-decoration:line-through; }
 .bdtKey .bdtNote{ display:block; width:auto; font-size:11px; opacity:.55; margin-top:6px; font-style:normal; }
-${E.CATS.map((c) => `::highlight(bds-${c.id}){ background-color:${c.color}2e; text-decoration:underline 1px dashed ${c.color}; text-underline-offset:3px; }`).join("\n")}
-@media print{ .bdtKey{ display:none !important; } ${E.CATS.map((c) => `::highlight(bds-${c.id}){ background-color:transparent; text-decoration:none; }`).join(" ")} }
+@media print{ .bdtKey{ display:none !important; } }
 /* While tags are showing, comments step back to a coloured underline so the two don't look alike */
 body.bdTagsOn #scriptEditor .cmt[data-color]{ background:transparent !important; box-shadow:inset 0 -2px 0 0 var(--cmtLine, #e0ad2b) !important; }
 body.bdTagsOn #scriptEditor .cmt[data-color="pink"]{ --cmtLine:#ff5f95; } body.bdTagsOn #scriptEditor .cmt[data-color="blue"]{ --cmtLine:#4d8fff; }
@@ -291,7 +329,7 @@ function doPaint(){
     const ed = editor();
     document.body.classList.toggle("bdTagsOn", !!(ed && showColours()));
     if(!ed || !showColours()){ key.hidden = true; const f = document.getElementById("bdtField"); if(f) f.hidden = true; return; }
-    const doc = docFromPage(), bd = B ? B.analyze(doc) : { scenes: [], cast: [] }, m = E.build(doc, bd, load());
+    const doc = docFromPage(), bd = B ? B.analyze(doc) : { scenes: [], cast: [] }, m = E.view(E.build(doc, bd, load()));
     const hide = {}; hiddenCats().forEach((c) => { hide[c] = 1; });
     const sug = showSug();
     // lines grouped by scene key, in script order (the same keys the model uses)
@@ -388,7 +426,7 @@ function watch(){
   try{ new MutationObserver(() => { if(showColours()) paint(); }).observe(ed, { childList: true, subtree: true, characterData: true }); }catch(_e){}
   paint();
 }
-window.addEventListener("storage", (e) => { if(e.key === STORE_KEY || e.key === SHOW_KEY || e.key === SUG_KEY || e.key === HIDE_KEY){ lastKeyHtml = ""; paint(); } });
+window.addEventListener("storage", (e) => { if(e.key === CATS_KEY || e.key === NEWCATS_KEY){ takeCats(); if(!pop.hidden && cur && !naming) refresh(); paint(); return; } if(e.key === STORE_KEY || e.key === SHOW_KEY || e.key === SUG_KEY || e.key === HIDE_KEY){ lastKeyHtml = ""; paint(); } });
 if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch); else watch();
 
 window.CampBdTag = { open: open, paint: paint, store: load, show: setShow };
