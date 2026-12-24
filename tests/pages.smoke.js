@@ -142,7 +142,39 @@ let BASE = "";
     await expect(p, () => /^Saved/.test(document.getElementById("statusMsg").textContent) && !window.CampSaves.stuck(), "Saved once Drive answers");
     if(sent[sent.length - 1] !== "Typed on a train") throw new Error("sent: " + JSON.stringify(sent));
   });
+  SHOTS = ["One", "Two", "Three"].map((d, i) => ({ key: "shot:s1:" + (i + 1), scene: 1, shot: "1" + "ABC"[i], desc: d, status: "Planned" }));
+  await page(browser, "storyboard: deleting a shot leaves the drawings below it on their own shots, and Undo brings it back", "/storyboard.html?fileId=f1", async (p) => {
+    // like the Shot List: keys count down the scene, so taking one out renumbers the rest
+    const renumber = () => SHOTS.forEach((x, i) => { x.key = "shot:s1:" + (i + 1); x.shot = "1" + "ABCD"[i]; });
+    await p.route(/\/api/, (r) => {
+      let q = {}; try{ q = JSON.parse(r.request().postData() || "{}"); }catch(_e){}
+      const at = SHOTS.findIndex((x) => x.key === q.shotKey);
+      if(q.action === "sb_removeshot") SHOTS.splice(at, 1);
+      else if(q.action === "sb_addshot") SHOTS.push({ scene: 1, status: "Planned" });
+      else if(q.action === "sb_editshot"){ SHOTS[at][q.field] = q.value; return r.fulfill({ json: { ok: true } }); }
+      else return r.fallback();
+      renumber(); r.fulfill({ json: answer("shotlistdata") });
+    });
+    const card = (d) => p.locator(".card:not(.addTile)", { hasText: d }), ready = async () => { await p.waitForTimeout(400); await p.waitForFunction(() => !document.body.classList.contains("sbHeld")); await p.waitForTimeout(300); };
+    const drawn = async () => { const out = {}; for(const x of SHOTS) out[x.desc] = !(await card(x.desc).getByText("No sketch yet").count()); return JSON.stringify(out); };
+    await card("Three").locator(".cap .sub").click(); await p.waitForSelector("#drawCanvas"); await p.waitForTimeout(300); await p.keyboard.press("p");
+    const b = await p.locator("#drawCanvas").boundingBox();
+    await p.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.5); await p.mouse.down(); await p.mouse.move(b.x + b.width * 0.8, b.y + b.height * 0.5, { steps: 6 }); await p.mouse.up();
+    await p.waitForTimeout(300); await p.click("#railBack"); await p.waitForTimeout(400);
+    const want = async (w, what) => { const got = await drawn(); if(got !== JSON.stringify(w)) throw new Error("expected " + what + ", got " + got); };
+    await want({ One: false, Two: false, Three: true }, "the drawing on Three");
+    await card("One").hover(); await card("One").locator(".delBtn").click(); await p.getByRole("button", { name: "Delete", exact: true }).last().click(); await ready();
+    await want({ Two: false, Three: true }, "the drawing still on Three");
+    await p.getByRole("button", { name: "Undo", exact: true }).last().click(); await ready();
+    if(SHOTS.map((x) => x.desc).sort().join() !== "One,Three,Two") throw new Error("expected the shot back, got " + JSON.stringify(SHOTS));
+  });
   SHOTS = [];
+  await page(browser, "pop-ups: a tick list answers with what's ticked, and Cancel answers no", "/library.html", async (p) => {
+    const ask = () => p.evaluate(() => { window.__got = undefined; window.CampUI.pick("Which?", [{ id: "a", label: "A", on: true }, { id: "b", label: "B", on: false }], "Go").then((v) => { window.__got = v; }); });
+    await ask(); await p.uncheck(".campDlgPicks [value=a]"); if(!(await p.isDisabled(".campDlgOk"))) throw new Error("expected the button off with nothing ticked");
+    await p.check(".campDlgPicks [value=b]"); await p.click(".campDlgOk"); await p.waitForTimeout(50); await expect(p, () => JSON.stringify(window.__got) === '["b"]', "only B");
+    await ask(); await p.click(".campDlgNo"); await p.waitForTimeout(50); await expect(p, () => window.__got === false, "false when cancelled");
+  });
   await page(browser, "treatment builds its pages, and Export shows the preview first", "/treatment.html?fileId=f1", async (p) => {
     await expect(p, () => document.querySelectorAll(".navItem").length > 2 && !!document.querySelector("#stage .tpage"), "pages on the stage");
     await p.click("#stage"); await p.keyboard.press("Control+a"); await p.waitForTimeout(200);
