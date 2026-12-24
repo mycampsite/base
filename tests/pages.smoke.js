@@ -156,6 +156,32 @@ let BASE = "";
     const r = await p.evaluate(() => { const sh = document.querySelector('#scriptEditor .line[data-type="shot"]'), ac = document.querySelector('#scriptEditor .line[data-type="action"]'); if(!sh) return null; const a = getComputedStyle(sh), b = getComputedStyle(ac); return { text: sh.textContent, tt: a.textTransform, ml: a.marginLeft === b.marginLeft, scenes: document.querySelectorAll('#scriptEditor .line[data-type="scene"]').length }; });
     if(!r || r.text !== "CLOSE ON THE KNIFE" || r.tt !== "uppercase" || !r.ml || r.scenes !== before) throw new Error("shot: " + JSON.stringify(r) + " scenes before " + before);
   });
+  // What Word, Google Docs and Camp put on the clipboard, pasted into an empty script
+  const script = (p) => p.evaluate(() => Array.from(document.querySelectorAll("#scriptEditor .line")).filter((l) => l.dataset.cont !== "1").map((l) => l.dataset.type + "|" + l.innerHTML.replace(/&nbsp;/g, "\u00a0")));
+  const empty = (p) => p.evaluate(() => { const ed = document.getElementById("scriptEditor"); ed.querySelectorAll(".line").forEach((l, i) => { if(i) l.remove(); }); const l = ed.querySelector(".line"); l.dataset.type = "action"; l.textContent = ""; ed.focus(); getSelection().collapse(l, 0); });
+  const paste = (p, html, plain) => p.evaluate(([h, t]) => { const d = new DataTransfer(); if(h) d.setData("text/html", h); if(t) d.setData("text/plain", t); document.getElementById("scriptEditor").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }, [html, plain || ""]);
+  const PASTED = ["scene|INT. PUB - NIGHT", "action|", "action|Rain — a long line of it that Word wraps in its own file.  <b>BANG!</b>", "action|", "character|TOM", "parenthetical|(low)", "dialogue|Kitchen’s <i>closed</i>."];
+  await page(browser, "editor: scripts pasted from Word, Google Docs and Final Draft on a Mac come out as written", "/editor.html?fileId=f1", async (p) => {
+    const word = (t, l) => `<p class=MsoNormal style='${l ? "margin-left:" + l + "in" : ""}'><span\r\nlang=EN-US>${t}<o:p></o:p></span></p>\r\n`;
+    const gdoc = (t, l) => `<p dir="ltr" style="margin-left:${l || 0}pt;margin-top:0pt;margin-bottom:0pt;">${t}</p>`, g = (t, x) => `<span style="font-weight:400;font-style:normal;white-space:pre-wrap;${x || ""}">${t}</span>`;
+    const FROM = {
+      Word: "<html><head><style><!--\np.MsoNormal{margin:0in;font-size:12.0pt;}\n@page WordSection1{size:8.5in 11.0in;}\n--></style></head><body>" + word("INT. PUB - NIGHT") + word("&nbsp;") + word("Rain — a long line of it that Word\r\nwraps in its own file.&nbsp; <b>BANG!</b>") + word("&nbsp;") + word("TOM", 2) + word("(low)", 1.5) + word("Kitchen’s <i>closed</i>.", 1) + "</body></html>",
+      "Google Docs": `<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-1">` + gdoc(g("INT. PUB - NIGHT")) + "<br />" + gdoc(g("Rain — a long line of it that Word wraps in its own file.  ") + g("BANG!", "font-weight:700;")) + "<br />" + gdoc(g("TOM"), 144) + gdoc(g("(low)"), 108) + gdoc(g("Kitchen’s ") + g("closed", "font-style:italic;") + g("."), 72) + "</b>",
+      "Final Draft on a Mac": `<!DOCTYPE html><html><head><style type="text/css">p.p1 {margin: 24.0px 0.0px 0.0px 0.0px} p.p2 {margin: 12.0px 0.0px 0.0px 0.0px} p.p3 {margin: 12.0px 0.0px 0.0px 144.0px} p.p4 {margin: 0.0px 0.0px 0.0px 108.0px} p.p5 {margin: 0.0px 0.0px 0.0px 72.0px}</style></head><body><p class="p1">INT. PUB - NIGHT</p>\n<p class="p2">Rain — a long line of it that Word wraps in its own file.<span class="Apple-converted-space">\u00a0 </span><b>BANG!</b></p>\n<p class="p3">TOM</p>\n<p class="p4">(low)</p>\n<p class="p5">Kitchen’s <i>closed</i>.</p></body></html>`
+    };
+    for(const k in FROM){ await empty(p); await paste(p, FROM[k]); const got = await script(p); if(JSON.stringify(got) !== JSON.stringify(PASTED)) throw new Error(k + " came out as\n" + got.join("\n")); }
+  });
+  await page(browser, "editor: Select All, copy and paste gives another script the same lines", "/editor.html?fileId=f1", async (p) => {
+    await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await paste(p, "", ""); await empty(p); await paste(p, "", "Int. pub - night\n\nSHE");
+    await p.evaluate(() => { const ls = document.querySelectorAll("#scriptEditor .line"); ls[0].textContent = "Int. pub - night"; ls[2].innerHTML = "SHE waits.  <b>Not</b> a name — “ok”."; ls[2].after(Object.assign(ls[2].cloneNode(false), { textContent: "MAGGIE" })); ls[2].nextSibling.dataset.id = "own"; ls[2].nextSibling.dataset.type = "shot"; });
+    const was = await script(p);
+    await p.evaluate(() => { document.getElementById("scriptEditor").focus(); getSelection().collapse(document.querySelector("#scriptEditor .line").firstChild, 0); });
+    await p.keyboard.press("Control+a"); await p.keyboard.press("Control+c"); await p.waitForTimeout(200);
+    await p.goto(BASE + "/editor.html?fileId=f2"); await p.waitForTimeout(2000); await p.evaluate(() => { document.getElementById("scriptEditor").focus(); getSelection().collapse(document.querySelector("#scriptEditor .line").firstChild, 0); });
+    await p.keyboard.press("Control+a"); await p.keyboard.press("Control+v"); await p.waitForTimeout(400);
+    const got = await script(p); if(was.length !== 4 || JSON.stringify(got) !== JSON.stringify(was)) throw new Error("expected\n" + was.join("\n") + "\ngot\n" + got.join("\n"));
+  });
   await page(browser, "editor: Australian spellcheck flags color and teh, not realise or colour", "/editor.html?fileId=f1", async (p) => {
     await p.evaluate(() => { const l = [...document.querySelectorAll("#scriptEditor .line")].find((x) => x.dataset.type === "action"); l.textContent = "We realise the colour is wrong, the color teh."; });
     await p.waitForFunction(() => window.CampSpell && window.CampSpell.refresh, null, { timeout: 8000 });
