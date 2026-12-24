@@ -2143,7 +2143,7 @@ window.SB3D={
   // One person changes the board's shots at a time, whichever device they're on: two at once would count the same rows
   // differently. The lock sits beside the drawings, is renewed while the change runs, and runs out by itself if the tab dies.
   const LOCK_MS = 90000, LOCK_ID = Math.random().toString(36).slice(2, 12);
-  let __lockLost = false;
+  let __lockLost = false, __lockAt = 0;   // __lockAt: this device's clock when the lock was last known to be ours
   const lockLive = (L) => !!L && L.id !== LOCK_ID && Date.now() + LIVE.offset - Number(L.at || 0) < LOCK_MS;
   const lockMsg = (L) => (L && L.u !== LIVE.uid && LIVE.on ? peerName(L.u) : "Another tab") + " is adding, moving or deleting shots right now. Try again in a moment.";
   function setLock(){   // resolves with whoever else holds it, or null once it's ours
@@ -2152,6 +2152,19 @@ window.SB3D={
       held = lockLive(cur) ? cur : null;
       return held ? undefined : { id: LOCK_ID, u: LIVE.uid || "", at: window.firebase.database.ServerValue.TIMESTAMP };
     }, undefined, false).then((t) => (t.committed ? null : held || t.snapshot.val() || {}));
+  }
+  // Keeps the lock only if it's still ours. Never takes it again: once it has run out, someone else may have changed the rows.
+  async function renewLock(){
+    const at = Date.now();
+    const t = await S.boardRef.child("lock").transaction((cur) => (cur === null ? null : cur.id !== LOCK_ID ? undefined : { id: LOCK_ID, u: LIVE.uid || "", at: window.firebase.database.ServerValue.TIMESTAMP }), undefined, false);
+    if(t.committed && t.snapshot.val()) __lockAt = at; else __lockLost = true;
+  }
+  // Called before anything that depends on the row numbers. A laptop that slept, or a phone that switched apps, can wake up
+  // here long after the lock ran out, with someone else having finished the job.
+  async function stillOurs(){
+    if(!S.boardRef || !__opBusy) return;
+    if(!__lockLost && Date.now() - __lockAt > LOCK_MS / 3) await inTime(renewLock(), 15000, "The shared board isn't answering, so this was stopped. Check the board and try again.");
+    if(__lockLost) throw Object.assign(new Error("This device was away for too long, so the change was stopped. Check the board and try again."), { lost: true });
   }
   const dropLock = () => S.boardRef.child("lock").transaction((cur) => (cur && cur.id !== LOCK_ID ? undefined : null), undefined, false).catch(() => {});
   // Someone else is changing the shots, or has just finished and this board hasn't caught up: a shot opened now could be the wrong one
@@ -2173,22 +2186,22 @@ window.SB3D={
     __opBusy = true; __opGen++;
     sbHold(true, msg);
     const scenesNow = () => S.scenes.map((x) => x.n + " " + sceneKeyOf(x.n)).join("|"), scenes = scenesNow();
-    let ok = false, mine = false, beat = 0, unsure = false;
+    let ok = false, mine = false, beat = 0, unsure = false, lost = false;
     __lockLost = false;
     try{
       if(S.boardRef){
-        const asked = setLock();
+        const at = Date.now(), asked = setLock();
         const held = await inTime(asked, 15000, "The shared board isn't answering, so nothing was changed. Check your connection.").catch((err) => { asked.then((h) => { if(!h) dropLock(); }).catch(() => {}); throw err; });
         if(held) throw new Error(lockMsg(held));
-        mine = true;
-        beat = setInterval(() => { setLock().then((h) => { if(h) __lockLost = true; }).catch(() => {}); }, 15000);
+        mine = true; __lockAt = at;
+        beat = setInterval(() => { renewLock().catch(() => {}); }, 15000);
       }
       await sent(settled(msg));
       await sent((async () => { const sl = await readList(); await settleRemovals(sl); })());
       if(!quiet && scenesNow() !== scenes) throw new Error("The scenes changed a moment ago, so nothing was done. Check the board and try again.");
       await sent(fn());
       ok = true;
-    }catch(err){ unsure = !!(err && err.unsure); if(!quiet) notify(String((err && err.message) || err), true, 9000); }
+    }catch(err){ unsure = !!(err && err.unsure); lost = !!(err && err.lost); if(!quiet) notify(String((err && err.message) || err), true, 9000); }
     clearInterval(beat);
     __opBusy = false; __opGen++;
     sbHold(false);
@@ -2196,6 +2209,7 @@ window.SB3D={
     renderLeftRailScenes(); renderOverview();
     livePing();
     if(mine && !unsure) dropLock();   // Google may still be making the change: then the lock is left to run out
+    if(lost){ LIVE.behind = true; catchUp(); }
     return ok;
   }
   async function settled(msg){
@@ -2229,7 +2243,7 @@ window.SB3D={
   // Sends a change and returns the Shot List once it shows. A reply that never came, or an older copy of the list, is
   // checked by reading again. Returns null if the change can't be seen.
   async function listAfter(action, body, shows, fail){
-    if(__lockLost) throw new Error("The connection dropped for too long, so this was stopped. Check the board and try again.");
+    await stillOurs();
     const res = await apiPost(action, Object.assign({ fileId: S.fileId }, body));
     const unsure = !res || res.network || res.transient;
     if(!unsure && res.ok === false) throw new Error(res.error || fail);
@@ -2262,7 +2276,9 @@ window.SB3D={
     return sn.val();
   }
   // up: { "panels/<key>": stored panel or null, "order/<scene>": [...] }. Everything lands together or not at all.
-  function writeBoard(up){
+  // Deleted shots have a key of their own, so keeping or dropping one is safe at any time. The rest needs the lock.
+  async function writeBoard(up){
+    if(Object.keys(up).some((path) => !path.startsWith("panels/bin_"))) await stillOurs();
     Object.keys(up).forEach((path) => {
       const [kind, k] = path.split("/"), v = up[path];
       if(kind === "order"){ S.order[k] = v || []; return; }
@@ -2271,9 +2287,9 @@ window.SB3D={
       if(S.lastClear && fbKey(S.lastClear.key) === k) S.lastClear = null;
     });
     applyNames();
-    if(!Object.keys(up).length) return Promise.resolve();
-    if(!S.boardRef){ saveLocalBoardNow(); return Promise.resolve(); }
-    return sent(S.boardRef.update(up));
+    if(!Object.keys(up).length) return;
+    if(!S.boardRef){ saveLocalBoardNow(); return; }
+    await sent(S.boardRef.update(up));
   }
   const newBin = () => "bin_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   function binMeta(sh, st, more){
@@ -2301,7 +2317,10 @@ window.SB3D={
     const undoBin = () => writeBoard({ ["panels/" + bin]: null }).catch(() => {});
     if(before.length === 1){   // a scene always has one shot in the Sheet, so its only shot is emptied instead
       try{ await fillIn(sh.key, Object.assign({}, blankFields(sceneN(n)))); }
-      catch(err){ await putBack(sh); undoBin(); throw err; }
+      catch(err){   // if its details can't be put back either, the copy stays in Deleted shots
+        if(await putBack(sh)) undoBin(); else await writeBoard({ ["panels/" + bin]: Object.assign({}, raw || {}, { meta: binMeta(sh, "done", { pos }) }) }).catch(() => {});
+        throw err;
+      }
       const up = { ["panels/" + fbKey(sh.key)]: null }; up["panels/" + bin] = keep ? Object.assign({}, raw || {}, { meta: binMeta(sh, "done", { pos }) }) : null;
       await writeBoard(up);
       return bin;
@@ -2309,7 +2328,7 @@ window.SB3D={
     let sl = null;
     try{ sl = await listAfter("sb_removeshot", { shotKey: sh.key }, (x) => { const r = KEYS.removed(before, inScene(x, sk).map(KEYS.row), sh.key); return !!r && !r.none; }, "Couldn't delete that shot."); }
     catch(err){ if(!err.unsure) undoBin(); throw err; }
-    if(!sl){ undoBin(); throw new Error("The Shot List didn't change, so the shot is still there. Try again."); }
+    if(!sl){ await stillOurs(); undoBin(); throw new Error("The Shot List didn't change, so the shot is still there. Try again."); }
     await followRemoval(bin, { key: sh.key, before, order, keep: !!keep, sk }, sl);
     return bin;
   }
@@ -2320,12 +2339,14 @@ window.SB3D={
     for(const k of r.lost){ const raw = await rawPanel(k), sh = S.shots.find((x) => x.key === k); if(raw && sh) up["panels/" + newBin()] = Object.assign({}, raw, { meta: binMeta(sh, "done") }); }
     r.clear.forEach((k) => { up["panels/" + fbKey(k)] = null; });
     const left = await rawPanel(bin), meta = metaOf(left);
-    if(meta){ meta.st = "done"; delete meta.before; delete meta.order; }
-    up["panels/" + bin] = m.keep && meta ? Object.assign({}, left, { meta: JSON.stringify(meta) }) : null;
+    if(!meta || meta.st !== "pending"){ applyShotlistData(await readList()); return true; }   // another device has already finished it: moving the drawings again would lose one
+    meta.st = "done"; delete meta.before; delete meta.order;
+    up["panels/" + bin] = m.keep ? Object.assign({}, left, { meta: JSON.stringify(meta) }) : null;
     const gone = [m.key].concat(r.lost);
     up["order/" + fbKey(m.sk)] = m.order.filter((k) => !gone.includes(k)).map((k) => to[k] || k);
+    await stillOurs();
     applyShotlistData(sl);
-    await writeBoard(up);
+    await inTime(writeBoard(up), 20000, "The shared board isn't answering. The shot is deleted, and the drawings will be lined up once it does.").catch((err) => { err.unsure = !err.lost; throw err; });
     return true;
   }
   // A deletion that stopped half way (the tab closed, or the reply never came): the Shot List says whether the shot went,
@@ -2354,6 +2375,7 @@ window.SB3D={
       let res = null;
       for(let i = 0; i < 3; i++){
         if(i) await later(1500 * i);
+        await stillOurs();
         res = await apiPost("sb_editshot", { fileId: S.fileId, shotKey: key, field: x, value: f[x] || "" });
         if(!res || !(res.network || res.transient)) break;
       }
@@ -2361,7 +2383,7 @@ window.SB3D={
       sh[x] = f[x] || "";
     }
   }
-  const putBack = (sh) => { const f = {}; KEYS.FIELDS.forEach((x) => { f[x] = sh[x] || ""; }); return fillIn(sh.key, f).catch(() => {}); };
+  const putBack = (sh) => { const f = {}; KEYS.FIELDS.forEach((x) => { f[x] = sh[x] || ""; }); return fillIn(sh.key, f).then(() => true, () => false); };
   // A new shot at the end of a scene, with the given details and drawing (or blank), checked in the Sheet before it counts.
   // place: { key, side } to slot it beside another shot, or null for the end. Returns its key.
   async function putIn(n, f, raw, place){
@@ -2539,7 +2561,7 @@ window.SB3D={
       let sl = null;
       try{ sl = await listAfter("sb_removescene", { sceneId: sk }, (x) => !inScene(x, sk).length, "Couldn't remove that scene."); }
       catch(err){ if(!err.unsure) writeBoard(off).catch(() => {}); throw err; }
-      if(!sl){ writeBoard(off).catch(() => {}); throw new Error("The scene is still in the Shot List. Try again."); }
+      if(!sl){ await stillOurs(); writeBoard(off).catch(() => {}); throw new Error("The scene is still in the Shot List. Try again."); }
       applyShotlistData(sl); await writeBoard(clear);
       if(!S.scenes.some((x) => x.n === S.curScene)) S.curScene = S.scenes.length ? S.scenes[0].n : null;
     }))) return;
