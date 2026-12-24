@@ -84,7 +84,8 @@ A dog bowl sits by the door. |  | -animals -wrangler
 She fills the bird bath. |  | -animals
 A dog collar hangs on a nail. |  | -animals -stunts
 TOM wears a horse mask. |  | -animals
-A plastic gun, bright orange. |  | -weapons:gun -labor:armourer
+A plastic gun, bright orange. | +weapons | 
+Cowboy hats, flannel shirts and plastic guns holstered in their belts. | +weapons:gun +f:weapons | 
 A stuffed bear on the bed. A toy train on the floor. |  | -animals -vehicles
 A model plane and a rubber snake. |  | -animals
 A dog barks in the distance. | +sound | -animals -wrangler
@@ -371,7 +372,7 @@ A photo of KAI with a horse, curling at the edges. | +props:photo | -animals
 A painting of a storm at sea. |  | -sfx -f:water
 The billboard reads: BIG DOG AUTOS. | +art:billboard | -animals
 Her jumper has a sheep on it. |  | -animals
-A plastic flamingo and a toy gun in the grass. |  | -weapons
+A plastic flamingo and a toy gun in the grass. | +props:toy | -weapons
 Dogs bark in the distance. | +sound:dog | -animals
 Thunder rolls. Somewhere a horse whinnies. | +sfx +sound:horse | -animals
 ~ JUNO listens. A helicopter, far away. |  | -vehicles
