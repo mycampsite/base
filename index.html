@@ -1326,7 +1326,7 @@ const TOOL = {
 };
 const HINT = {
   scripts: "",
-  storyboard: "Each script has its own storyboard, built from its Shot List.",
+  storyboard: "Start a storyboard on its own, or from a script. Either way it stays linked to its script.",
   treatment: "Each script has its own treatment deck, built from the screenplay."
 };
 // Does this script have its storyboard / treatment yet? (Scripts tab: every script counts.)
@@ -1334,13 +1334,14 @@ const hasPart = (id, tab) => { const f = RIP.files && RIP.files[id]; return tab 
 function renderList(p) {
   const pane = $("listPane"), tab = current.tab, ids = scriptIds(p), owner = isOwner(p), role = myRole(p), canEdit = role !== "viewer";
   const NOUN = { scripts: "script", storyboard: "storyboard", treatment: "treatment" }[tab];
-  // Storyboards need a Shot List export (owner only); treatments can be started by editors too
-  const canNew = tab === "storyboard" ? owner : tab === "treatment" ? canEdit : owner;
+  // A storyboard no longer waits for a Shot List export, so editors can start one for a script that's already here
+  // (a brand-new blank one also makes and links a script, which is the owner's to do); treatments likewise
+  const canNew = tab === "storyboard" ? (owner || canEdit) : tab === "treatment" ? canEdit : owner;
   const linkB = (tab === "scripts" && owner) ? `<button class="btn" type="button" data-act="link" title="Add a script from your library to this project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span class="lbl">Link script</span></button>` : "";
   const newBtn = cls => `<button class="btn ${cls}" type="button" data-act="blank"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">New ${NOUN}</span></button>`;
   if (!ids.length) {
     pane.innerHTML = `<div class="emptyBox"><b>No ${NOUN} in this project yet</b><p>${owner
-      ? (tab === "scripts" ? "Start a blank script, or link one from your library." : "Start a blank " + NOUN + " (it makes a blank script to go with it), or link a script you've already written on the Scripts tab.")
+      ? (tab === "scripts" ? "Start a blank script, or link one from your library." : tab === "storyboard" ? "Start a blank storyboard. You don't need a script first: add scenes and draw, and write or link the script whenever you like." : "Start a blank " + NOUN + " (it makes a blank script to go with it), or link a script you've already written on the Scripts tab.")
       : "The owner hasn't added one yet."}</p>${owner ? `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">${newBtn("primary")}${linkB}</div>` : ""}</div>`;
     wireList(pane); return;
   }
@@ -1712,8 +1713,10 @@ function startBlank(kind, btn) {
     const p = projects[current.pid]; if (!p) return;
     const n = scriptIds(p).length;
     const v = await dialog({ title: "New " + (kind === "scripts" ? "script" : kind), ok: "Create",
-      text: kind === "scripts" ? "A blank script in this project. Its storyboard and treatment come with it." : "Storyboards and treatments belong to a script, so this also makes a blank script for it, linked to this project.",
-      fields: [{ name: "title", label: "Title", value: n ? "" : p.name, placeholder: "Untitled script" }] });
+      text: kind === "scripts" ? "A blank script in this project. Its storyboard and treatment come with it."
+        : kind === "storyboard" ? "A blank storyboard: add scenes and draw straight away. An empty script is kept with it under the same title, so whatever you write later links up by itself."
+        : "Storyboards and treatments belong to a script, so this also makes a blank script for it, linked to this project.",
+      fields: [{ name: "title", label: "Title", value: n ? "" : p.name, placeholder: kind === "storyboard" ? "Untitled storyboard" : "Untitled script" }] });
     if (!v) return;
     toast("Making it…", "ok", 30000);
     const id = await createBlankScript(current.pid, v.title);
@@ -1727,13 +1730,19 @@ function newPart(kind, btn) {
   return run(btn, async () => {
     const p = projects[current.pid]; if (!p) return;
     const free = scriptIds(p).filter(id => RIP.files && RIP.files[id] && !hasPart(id, kind)).sort((a, b) => scriptTitle(a).localeCompare(scriptTitle(b)));
-    if (!free.length) return startBlank(kind, btn);
+    const sb = kind === "storyboard", owner = isOwner(p);
+    if (!free.length) {
+      if (sb && !owner) { toast("Every script here already has its storyboard. A brand-new blank one is the owner's to start.", "err"); return; }
+      return startBlank(kind, btn);
+    }
+    const scripts = free.map(id => ({ value: id, label: sb ? "From the script “" + scriptTitle(id) + "”" : scriptTitle(id) }));
+    const blank = { value: "__blank", label: sb ? "Blank storyboard (no script needed)" : "A new blank script…" };
     const v = await dialog({ title: "New " + kind, ok: "Start " + kind,
-      text: kind === "storyboard" ? "A storyboard is drawn from a script's Shot List. Pick the script, or start a blank one." : "A treatment deck is built from a script. Pick the script, or start a blank one.",
-      fields: [{ name: "id", label: "For which script", check: () => "", options: free.map(id => ({ value: id, label: scriptTitle(id) })).concat([{ value: "__blank", label: "A new blank script…" }]) }] });
+      text: sb ? "Start blank and add your own scenes, or start from a script in this project." + (owner ? " From a script, its scenes are set up for you." : "") : "A treatment deck is built from a script. Pick the script, or start a blank one.",
+      fields: [{ name: "id", label: sb ? "Start" : "For which script", check: () => "", options: sb ? (owner ? [blank] : []).concat(scripts) : scripts.concat([blank]) }] });
     if (!v) return;
     if (v.id === "__blank") return startBlank(kind, btn);
-    if (kind === "storyboard") {
+    if (sb && owner) {   // building the Shot List from the script is the owner's; anyone else starts the board with a scene of their own
       toast("Setting up the storyboard from the shot list… this can take a minute.", "ok", 240000);
       await exportDoc("shotlist", v.id);
     }
