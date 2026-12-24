@@ -379,7 +379,7 @@
     .srow .acts .btn{ height:36px; padding:0 14px; }
     .srow .vLong{ display:none; } .srow .vShort{ display:inline; }
     .listHead{ flex-wrap:nowrap; align-items:center; }
-    .emptyBox .btn .lbl{ display:inline; }
+    .emptyBox .btn .lbl, #budgetAdd .lbl{ display:inline; }
     .drafts{ margin-left:8px; }
     .drow{ flex-wrap:wrap; }
     .drow .acts{ width:100%; justify-content:flex-end; }
@@ -500,6 +500,7 @@
           <div class="actions">
             <button id="syncBtn" class="btn hidden" type="button" title="Sync: writes the plan to your Google Sheets (Schedule, Day Out of Days, Budget, call sheets). To only re-read the latest script and shots, use Refresh in the Schedule tab."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg><span class="lbl">Sync</span></button>
             <button id="createDocs" class="btn hidden" type="button" title="Build a budget, schedule, shot list or crew docs from the script"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Create</span></button>
+            <button id="budgetAdd" class="btn hidden" type="button" title="Add crew, a cost or a new area to this budget"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Add to budget</span></button>
             <button id="viewToggle" class="btn hidden" type="button" title="Switch between cards and the Sheet's grid" aria-label="Show the grid"><svg class="vtGrid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg><svg class="vtCards" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></svg><span class="lbl">Grid</span></button>
             <a id="open" class="btn hidden" target="_blank" rel="noopener" title="Open in Google Sheets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg><span class="lbl">Open in Sheets</span></a>
             <button id="sheetMenu" class="btn primary" type="button" aria-haspopup="menu" aria-label="Sheet options" title="Sheet options: toolbar, dark view, downloads, shortcuts"><span class="lbl">Sheet</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -557,6 +558,7 @@ try { var s0 = JSON.parse(localStorage.getItem("Camp_HUB_SESSION_V1") || "null")
 <script src="boardpanel.js?v=4" defer></script>
 <script src="layouts.js?v=4" defer></script>
 <script src="docscards.js?v=4" defer></script>
+<script src="budgetadd.js?v=1" defer></script>
 <script src="calendar.js?v=2" defer></script>
 <script src="backup.js?v=1" defer></script>
 <script type="module">
@@ -1488,6 +1490,7 @@ function showFrame() {
     if (l) l.textContent = hasDocs ? "Docs" : "Create"; $("createDocs").title = hasDocs ? "Add or update production docs (keeps what you've typed)" : "Build a budget, schedule, shot list or crew docs from the script"; }
   $("open").classList.toggle("hidden", !s);
   $("sheetMenu").classList.toggle("hidden", !s);
+  $("budgetAdd").classList.toggle("hidden", !(s && p && isOwner(p) && /budget/i.test(s.name || "")));
   $("budgetHint").classList.toggle("hidden", !s || !/budget/i.test(s.name || "") || lsGet(HINT_KEY) === "1");
   $("empty").classList.toggle("hidden", !!s || pseudo);
   $("prodPane").classList.remove("cards"); $("viewToggle").classList.add("hidden");
@@ -1824,7 +1827,14 @@ function linkScript(btn) {
 
 // ---------- create production docs (built by Camp's script cloud into this project's Drive folder) ----------
 const DOCS = { budget: "Budget", schedule: "Schedule", shotlist: "Shot list", productiondocs: "Directory" };
-async function exportDoc(kind, fileId, retried) {
+let budgetBusy = false;   // one budget update at a time on this page: Sync and "Add to budget" write the same Sheet
+async function exportDoc(kind, fileId, retried, extra) {
+  if (kind !== "budget" || retried) return sendExport(kind, fileId, retried, extra);
+  if (budgetBusy) throw new Error("The budget is already being updated. Try again when it's done.");
+  budgetBusy = true;
+  try { return await sendExport(kind, fileId, retried, extra); } finally { budgetBusy = false; }
+}
+async function sendExport(kind, fileId, retried, extra) {
   if (!RIP.ep) RIP.ep = await CampEndpoint();
   if (!RIP.ep) throw new Error("The script cloud isn't set up on this device. Open the Script library once to set it up.");
   const p = projects[current.pid]; let tz = "";
@@ -1848,7 +1858,7 @@ async function exportDoc(kind, fileId, retried) {
       // The Production plan travels with every export, so the schedule and budget follow the panel
       body: JSON.stringify({ key: lsGet(KEY_KEY) || "", ...(await tokObj()), action: kind, fileId, folderId: p.folderId, tz, plan: (p && p.production && p.production.scriptId === fileId) ? Object.assign({}, p.production, { versions: undefined }) : null, breakdown,
         // call / shoot / wrap per scene, the meal and company moves, worked out in the hub (the Schedule sheet lays them out)
-        times, shotMins, castNos }) });
+        times, shotMins, castNos, ...(extra || {}) }) });
     res = await r.json();
   } catch (err) {
     throw new Error(err && err.name === "AbortError" ? "Google took too long. Try again: it may be half made, and trying again finishes it." : "Couldn't reach the script cloud.");
@@ -1856,7 +1866,7 @@ async function exportDoc(kind, fileId, retried) {
   if (res && res.auth === false) {
     if (retried) throw new Error("Your Google account isn’t on Camp’s list for scripts.");
     await unlockCamp();
-    return exportDoc(kind, fileId, true);
+    return exportDoc(kind, fileId, true, extra);
   }
   if (!res || res.ok !== true) throw new Error(String((res && res.error) || "Couldn't make it."));
   return res;
@@ -1912,6 +1922,18 @@ async function setupStoryboard(id, btn) {
   });
 }
 $("createDocs").onclick = e => createDocsFlow(e.currentTarget);
+// "Add to budget": crew, costs and new areas, saved with a normal budget update so nothing typed in the Sheet is lost
+$("budgetAdd").onclick = () => {
+  const p = projects[current.pid], s = currentSheet(), pid = current.pid; if (!p || !s || !window.CampBudgetAdd) return;
+  window.CampBudgetAdd.open({ sheetId: s.id, scriptIds: scriptIds(p), get: params => ripGet(params, 45000),
+    save: (fileId, budgetAdd) => { if (current.pid !== pid) throw new Error("Open the project again first."); return exportDoc("budget", fileId, false, { budgetAdd }); },
+    done: res => {
+      const n = v => "$" + Math.round(v).toLocaleString("en-AU");
+      toast("Added. The budget total is " + (res.totalBefore != null && Math.round(res.totalBefore) !== Math.round(res.grandTotal) ? "now " + n(res.grandTotal) + " (it was " + n(res.totalBefore) + ")." : n(res.grandTotal) + "."), "ok", 12000);
+      if (window.CampDocCards) window.CampDocCards.clear(s.id);
+      reloadSheet(); if (current.key === s.id) showFrame();
+    } });
+};
 
 // ---------- project panel: search, sort, favourites, recents, drag to rearrange, quick switcher ----------
 const PREF_KEY = "Camp_HUB_PREFS_V1";
