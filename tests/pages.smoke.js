@@ -10,8 +10,9 @@ const L = (t, x, i) => ({ id: "l" + i, type: t, runs: [{ t: x }] });
 const lines = []; let n = 0;
 for(let s = 0; s < 12; s++){ lines.push(L("scene", (s % 2 ? "EXT. PARK" : "INT. HOUSE - KITCHEN") + " - DAY", n++)); lines.push(L("action", "ANA walks in. BEN follows.", n++)); lines.push(L("character", s % 3 ? "ANA" : "BEN", n++)); lines.push(L("dialogue", "Some words to say out loud.", n++)); }
 const DOC = { title: { title: "SMOKE", name: "Tester" }, lines, meta: { pages: 6 }, pageSettings: {} };
+let SHOTS = [];
 const answer = (a) => a === "load" ? { ok: true, doc: DOC, file: { name: "SMOKE", modified: new Date().toISOString() } }
-  : a === "treatmentload" ? { ok: true, exists: false } : a === "shotlistdata" ? { ok: true, shots: [], scenes: [] }
+  : a === "treatmentload" ? { ok: true, exists: false } : a === "shotlistdata" ? { ok: true, shots: SHOTS, scenes: SHOTS.length ? [{ n: 1, id: "s1", key: "id:s1", scene: "1", head: "INT. HOUSE - DAY" }] : [] }
   : a === "list" ? { ok: true, files: [{ id: "f1", name: "SMOKE", modified: new Date().toISOString() }], folders: [] } : { ok: true };
 const TYPES = { ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".css": "text/css", ".ttf": "font/ttf" };
 const srv = http.createServer((q, r) => {
@@ -54,6 +55,26 @@ let BASE = "";
   await page(browser, "hub opens", "/index.html");
   await page(browser, "library opens", "/library.html");
   await page(browser, "editor shows the script's scenes", "/editor.html?fileId=f1", (p) => expect(p, () => /SMOKE/.test(document.body.innerText) && /INT\. HOUSE/.test(document.body.innerText), "the script title and scenes"));
+  await page(browser, "editor: a link can't point Camp at another server", "/editor.html?fileId=f1&cloud=" + encodeURIComponent("http://127.0.0.1:9/api"), async (p) => {
+    await expect(p, () => /INT\. HOUSE/.test(document.body.innerText), "the script, from the saved server");
+    await expect(p, () => localStorage.getItem("SCRIPTY_CLOUD_ENDPOINT_V1") === location.origin + "/api", "the saved server address left alone");
+  });
+  await page(browser, "editor: offline in a live session is never called Saved, and the text is offered back", "/editor.html?fileId=f1", async (p) => {
+    const type = (t) => p.evaluate((x) => { const l = document.querySelector('#scriptEditor .line[data-type="action"]'), r = document.createRange(), g = getSelection(); r.selectNodeContents(l); r.collapse(false); g.removeAllRanges(); g.addRange(r); document.execCommand("insertText", false, x); }, t);
+    const kept = () => p.evaluate(() => ({ pill: document.getElementById("saveStateNum").textContent, rec: Object.keys(localStorage).some((k) => k.startsWith("SCRIPTY_UNSYNCED_V1")) }));
+    const want = (k, pill, rec, what) => { if(!pill.test(k.pill) || k.rec !== rec) throw new Error("expected " + what + ", got " + JSON.stringify(k)); };
+    // a teammate saves to Drive; the room is a stand-in that confirms a change only when told to
+    await p.evaluate(() => { const s = window.__scriptyLive._state; s.active = true; s.leader = false; s.fb = { database: { ServerValue: { TIMESTAMP: 0 } } }; s.room = { update: () => new Promise((ok) => { window.__ack = ok; }) }; });
+    await type(" ONE"); await p.waitForTimeout(3200);
+    want(await kept(), /Unsaved/, true, "an unconfirmed change kept on this device");
+    await p.evaluate(() => window.__ack()); await p.waitForTimeout(3000);
+    want(await kept(), /^Saved$/, false, "Saved once the room confirms");
+    await p.context().setOffline(true); await type(" TWO"); await p.waitForTimeout(3200);
+    want(await kept(), /Offline/, true, "Offline, kept on this device");
+    let file = ""; p.on("dialog", (d) => d.accept()); p.on("download", async (d) => { file = fs.readFileSync(await d.path(), "utf8"); });
+    await p.context().setOffline(false); await p.goto(BASE + "/editor.html?fileId=f1"); await p.waitForTimeout(3500);
+    if(!/ONE TWO/.test(file)) throw new Error("expected the offline text offered back as a file");
+  });
   await page(browser, "editor: tag selected words for the breakdown", "/editor.html?fileId=f1", async (p) => {
     await p.evaluate(() => localStorage.clear());
     await expect(p, () => !!document.querySelector('#scriptEditor .line[data-type="action"]') && !!window.CampBdTag, "the script and the tagger");
@@ -107,6 +128,21 @@ let BASE = "";
   // the page must stay responsive (a script that loops forever froze it on every device once, and loaded without an error)
   const alive = (p) => Promise.race([p.evaluate(() => !!document.body), new Promise((_, no) => setTimeout(() => no(new Error("the page stopped responding")), 5000))]);
   await page(browser, "storyboard opens", "/storyboard.html?fileId=f1", async (p) => { await alive(p); });
+  SHOTS = [{ key: "id:s1#1", scene: 1, sceneKey: "id:s1", shot: "1A", desc: "Old words", status: "Planned" }];
+  await page(browser, "storyboard: words typed while Drive is out of reach are kept, retried, and leaving asks first", "/storyboard.html?fileId=f1", async (p) => {
+    let down = true; const sent = [];
+    await p.route(/\/api/, (r) => { const b = r.request().postData() || ""; if(!/sb_editshot/.test(b)) return r.fallback(); sent.push(JSON.parse(b).value); return down ? r.abort() : r.fallback(); });
+    await p.click(".card .cap"); await p.waitForSelector("#fDesc");
+    await p.fill("#fDesc", "Typed on a train"); await p.evaluate(() => document.getElementById("fDesc").blur()); await p.waitForTimeout(1500);
+    await expect(p, () => document.getElementById("fDesc").value === "Typed on a train" && /Not saved yet/.test(document.getElementById("statusMsg").textContent), "the words kept, and said to be unsaved");
+    let asked = 0; p.on("dialog", (d) => { asked++; d.dismiss(); });
+    await p.evaluate(() => { location.href = "/index.html"; }); await p.waitForTimeout(700);
+    if(!asked) throw new Error("expected to be asked before leaving");
+    down = false; await p.waitForTimeout(4500);
+    await expect(p, () => /^Saved/.test(document.getElementById("statusMsg").textContent) && !window.CampSaves.stuck(), "Saved once Drive answers");
+    if(sent[sent.length - 1] !== "Typed on a train") throw new Error("sent: " + JSON.stringify(sent));
+  });
+  SHOTS = [];
   await page(browser, "treatment builds its pages, and Export shows the preview first", "/treatment.html?fileId=f1", async (p) => {
     await expect(p, () => document.querySelectorAll(".navItem").length > 2 && !!document.querySelector("#stage .tpage"), "pages on the stage");
     await p.click("#stage"); await p.keyboard.press("Control+a"); await p.waitForTimeout(200);

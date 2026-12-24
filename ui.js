@@ -89,6 +89,19 @@
     }
   };
 
+  // Saves still on their way to the team. Closing the page, or following a link, while one is stuck (offline, or not
+  // answered after a few seconds) would drop it without a word, so the browser asks before leaving.
+  var out = new Map(), saveN = 0;
+  window.CampSaves = {
+    track: function (p, since) {   // since: 0 when it's already known to be stuck
+      var id = ++saveN, done = function () { out.delete(id); };
+      out.set(id, since === undefined ? Date.now() : since); Promise.resolve(p).then(done, done);
+      return p;
+    },
+    stuck: function () { var now = Date.now(), yes = false; out.forEach(function (t) { if (n.onLine === false || now - t > 2500) yes = true; }); return yes; }
+  };
+  window.addEventListener("beforeunload", function (e) { if (window.CampSaves.stuck()) { e.preventDefault(); e.returnValue = ""; } });
+
   // Offline notice. Pages that already show this in their own save status opt out with <body data-own-offline>.
   if (d.body && d.body.hasAttribute("data-own-offline")) return;
   var el = null, hideT = 0;
@@ -99,7 +112,7 @@
     }
     clearTimeout(hideT);
     el.classList.toggle("back", online);
-    el.lastChild.textContent = online ? "Back online" : "You're offline. Changes won't save until you're back online.";
+    el.lastChild.textContent = online ? "Back online" : "You're offline. Keep this tab open so your changes can save when you're back online.";
     void el.offsetWidth; el.classList.add("on");
     if (online) hideT = setTimeout(function () { el.classList.remove("on"); }, 2200);
   }

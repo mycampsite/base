@@ -548,20 +548,20 @@ try { var s0 = JSON.parse(localStorage.getItem("Camp_HUB_SESSION_V1") || "null")
 </script>
 
 <script src="breakdown.js" defer></script>
-<script src="production.js?v=6" defer></script>
+<script src="production.js?v=7" defer></script>
 <script src="shottime.js?v=3" defer></script>
 <script src="elements.js?v=7" defer></script>
-<script src="prodpanel.js?v=16" defer></script>
+<script src="prodpanel.js?v=17" defer></script>
 <script src="bdpanel.js?v=23" defer></script>
 <script src="board.js?v=2" defer></script>
-<script src="boardpanel.js?v=3" defer></script>
+<script src="boardpanel.js?v=4" defer></script>
 <script src="layouts.js?v=4" defer></script>
 <script src="docscards.js?v=4" defer></script>
 <script src="calendar.js?v=2" defer></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithPopup, signInWithCredential, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getDatabase, ref, onValue, set, update, remove, onDisconnect } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getDatabase, ref, onValue, set, update, remove, onDisconnect, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const firebaseConfig = {
   apiKey: "__API_KEY__",
@@ -2230,6 +2230,7 @@ document.addEventListener("keydown", e => {
 });
 
 // ---------- Production control panel (prodpanel.js) gets what it needs from the hub here ----------
+const sent = p => (window.CampSaves ? window.CampSaves.track(p) : p);   // ui.js asks before leaving while a save is stuck
 window.__CampHub = {
   project: pid => projects[pid],
   canEdit: p => myRole(p) !== "viewer",
@@ -2239,15 +2240,20 @@ window.__CampHub = {
   ripGet: params => ripGet(params, 30000),
   ripPost: body => ripPost(body),
   // The plan lives with the project, so every member sees changes live. ⚠ needs the production rule.
-  writeProduction: (pid, plan) => set(ref(db, "projects/" + pid + "/production"), Object.assign({}, plan, { updatedAt: Date.now(), by: (me && me.email) || "" })),
+  // Only what this edit changed goes in (mergePlans), so two people planning at once, or one coming back online, keep each other's work.
+  writeProduction: (pid, plan, base) => {
+    const save = tries => runTransaction(ref(db, "projects/" + pid + "/production"), cur => Object.assign({}, window.CampProduction.mergePlans(base, plan, cur), { updatedAt: Date.now(), by: (me && me.email) || "" }))
+      .catch(e => { if (tries && e && e.message === "set") return save(tries - 1); throw e; });   // call-sheet links landed at the same moment: go again
+    return sent(save(3));
+  },
   // The breakdown (bdpanel.js): only the entries that changed, so teammates editing at once don't overwrite each other.
   // ⚠ needs the breakdown rule (projects/$pid/breakdown).
-  writeBreakdown: (pid, sid, paths) => update(ref(db, "projects/" + pid + "/breakdown/" + sid), paths),
+  writeBreakdown: (pid, sid, paths) => sent(update(ref(db, "projects/" + pid + "/breakdown/" + sid), paths)),
+  // Calendar (calendar.js): one entry per event. ⚠ needs the calendar rule (projects/$pid/calendar).
+  writeCalendar: (pid, paths) => sent(update(ref(db, "projects/" + pid + "/calendar"), paths)),
   // Layouts (layouts.js): each item is its own entry, so people drawing at once don't overwrite each other.
   // ⚠ needs the layouts rule (projects/$pid/layouts).
-  // Calendar (calendar.js): one entry per event. ⚠ needs the calendar rule (projects/$pid/calendar).
-  writeCalendar: (pid, paths) => update(ref(db, "projects/" + pid + "/calendar"), paths),
-  writeLayouts: (pid, paths) => update(ref(db, "projects/" + pid + "/layouts"), paths),
+  writeLayouts: (pid, paths) => sent(update(ref(db, "projects/" + pid + "/layouts"), paths)),
   me: () => (me && me.email) || "",
   toast: (m, kind, ms) => toast(m, kind, ms),
   confirm: (title, text, ok, danger) => confirmDlg(title, text, ok, !!danger),
