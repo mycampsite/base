@@ -10,8 +10,9 @@ const L = (t, x, i) => ({ id: "l" + i, type: t, runs: [{ t: x }] });
 const lines = []; let n = 0;
 for(let s = 0; s < 12; s++){ lines.push(L("scene", (s % 2 ? "EXT. PARK" : "INT. HOUSE - KITCHEN") + " - DAY", n++)); lines.push(L("action", "ANA walks in. BEN follows.", n++)); lines.push(L("character", s % 3 ? "ANA" : "BEN", n++)); lines.push(L("dialogue", "Some words to say out loud.", n++)); }
 const DOC = { title: { title: "SMOKE", name: "Tester" }, lines, meta: { pages: 6 }, pageSettings: {} };
+let SHOTS = [];
 const answer = (a) => a === "load" ? { ok: true, doc: DOC, file: { name: "SMOKE", modified: new Date().toISOString() } }
-  : a === "treatmentload" ? { ok: true, exists: false } : a === "shotlistdata" ? { ok: true, shots: [], scenes: [] }
+  : a === "treatmentload" ? { ok: true, exists: false } : a === "shotlistdata" ? { ok: true, shots: SHOTS, scenes: SHOTS.length ? [{ n: 1, id: "s1", key: "id:s1", scene: "1", head: "INT. HOUSE - DAY" }] : [] }
   : a === "list" ? { ok: true, files: [{ id: "f1", name: "SMOKE", modified: new Date().toISOString() }], folders: [] } : { ok: true };
 const TYPES = { ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".css": "text/css", ".ttf": "font/ttf" };
 const srv = http.createServer((q, r) => {
@@ -127,6 +128,21 @@ let BASE = "";
   // the page must stay responsive (a script that loops forever froze it on every device once, and loaded without an error)
   const alive = (p) => Promise.race([p.evaluate(() => !!document.body), new Promise((_, no) => setTimeout(() => no(new Error("the page stopped responding")), 5000))]);
   await page(browser, "storyboard opens", "/storyboard.html?fileId=f1", async (p) => { await alive(p); });
+  SHOTS = [{ key: "id:s1#1", scene: 1, sceneKey: "id:s1", shot: "1A", desc: "Old words", status: "Planned" }];
+  await page(browser, "storyboard: words typed while Drive is out of reach are kept, retried, and leaving asks first", "/storyboard.html?fileId=f1", async (p) => {
+    let down = true; const sent = [];
+    await p.route(/\/api/, (r) => { const b = r.request().postData() || ""; if(!/sb_editshot/.test(b)) return r.fallback(); sent.push(JSON.parse(b).value); return down ? r.abort() : r.fallback(); });
+    await p.click(".card .cap"); await p.waitForSelector("#fDesc");
+    await p.fill("#fDesc", "Typed on a train"); await p.evaluate(() => document.getElementById("fDesc").blur()); await p.waitForTimeout(1500);
+    await expect(p, () => document.getElementById("fDesc").value === "Typed on a train" && /Not saved yet/.test(document.getElementById("statusMsg").textContent), "the words kept, and said to be unsaved");
+    let asked = 0; p.on("dialog", (d) => { asked++; d.dismiss(); });
+    await p.evaluate(() => { location.href = "/index.html"; }); await p.waitForTimeout(700);
+    if(!asked) throw new Error("expected to be asked before leaving");
+    down = false; await p.waitForTimeout(4500);
+    await expect(p, () => /^Saved/.test(document.getElementById("statusMsg").textContent) && !window.CampSaves.stuck(), "Saved once Drive answers");
+    if(sent[sent.length - 1] !== "Typed on a train") throw new Error("sent: " + JSON.stringify(sent));
+  });
+  SHOTS = [];
   await page(browser, "treatment builds its pages, and Export shows the preview first", "/treatment.html?fileId=f1", async (p) => {
     await expect(p, () => document.querySelectorAll(".navItem").length > 2 && !!document.querySelector("#stage .tpage"), "pages on the stage");
     await p.click("#stage"); await p.keyboard.press("Control+a"); await p.waitForTimeout(200);

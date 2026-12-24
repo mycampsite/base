@@ -756,6 +756,67 @@ function placeScenes(plan, ids, breakdown){
   return plan;
 }
 
+// ---------- two people at once ----------
+// The plan is stored as one record, so writing it whole would put back everything a teammate changed since this
+// device read it. mergePlans works out what THIS edit changed (base -> mine) and applies only that to theirs, the plan
+// in the database right now. Where both changed the very same thing, mine (the later save) wins.
+const stable_ = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, y) => { o[y] = x[y]; return o; }, {}) : x));
+const same_ = (a, b) => a === b || stable_(a) === stable_(b);
+const isObj_ = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+// What an entry of a list is "about", so the same entry can be found in all three copies
+function entryKey_(x){
+  if(!isObj_(x)) return String(x);
+  if(x.id != null) return "id|" + x.id + "|" + (x.scene || "");       // days, breaks, statuses, versions, script flags
+  if(x.name != null) return "name|" + (x.k || "") + "|" + x.name;     // cast types, days off
+  return x.from != null ? "from|" + x.from : stable_(x);              // rooms grouped into a place
+}
+function mergeValue_(b, m, t){
+  if(same_(m, b) || same_(m, t)) return t;
+  if(same_(t, b)) return m;
+  if(Array.isArray(m) && Array.isArray(t)) return mergeList_(Array.isArray(b) ? b : [], m, t);
+  if(isObj_(m) && isObj_(t)){
+    const o = {}, B = isObj_(b) ? b : {};
+    Object.keys(Object.assign({}, t, m)).forEach((k) => { const v = mergeValue_(B[k], m[k], t[k]); if(v !== undefined) o[k] = v; });
+    return o;
+  }
+  return m;
+}
+function mergeList_(b, m, t){
+  const map = (l) => new Map(l.map((x) => [entryKey_(x), x])), B = map(b), M = map(m), T = map(t);
+  // the order: mine if I moved things around, otherwise theirs; what only the other copy has goes in after its neighbour there
+  const inBoth = (k) => B.has(k) && M.has(k), order = (x) => Array.from(x.keys()).filter(inBoth).join("\n");
+  const [lead, other] = order(M) !== order(B) ? [M, T] : [T, M];
+  const keys = Array.from(lead.keys());
+  let prev = null;
+  Array.from(other.keys()).forEach((k) => { if(!lead.has(k)) keys.splice(prev == null ? 0 : keys.indexOf(prev) + 1, 0, k); prev = k; });
+  const out = [];
+  keys.forEach((k) => {
+    if(M.has(k) && T.has(k)) out.push(mergeValue_(B.get(k), M.get(k), T.get(k)));
+    else if(M.has(k)){ if(!B.has(k) || !same_(M.get(k), B.get(k))) out.push(M.get(k)); }     // they removed it: gone, unless I changed it
+    else if(!B.has(k) || !same_(T.get(k), B.get(k))) out.push(T.get(k));                     // I removed it: gone, unless they changed it
+  });
+  return out;
+}
+// base: the stored plan this edit started from; mine: the edited plan; theirs: the stored plan now. Returns the plan to store.
+function mergePlans(base, mine, theirs){
+  if(!theirs || !mine) return mine;
+  if(!base) return normalize(theirs);                                  // both started a plan at once: the first one stands
+  if(base.scriptId && mine.scriptId !== base.scriptId && mine.scriptId !== theirs.scriptId) return mine;   // moved to another script: a new plan
+  const list = (v) => Array.isArray(v) ? v : (v && typeof v === "object" ? Object.values(v) : []);
+  const matched = (p) => { const d = list(p.days); return d.length > 0 && d.every((x) => x && x.id) && !(Number(p.settings && p.settings.days) > d.length); };
+  if(!matched(base) || !matched(theirs)) return mine;                  // an old save whose days have no ids: they can't be matched up
+  const B = normalize(base), M = normalize(mine), T = normalize(theirs), out = mergeValue_(B, M, T);
+  // a scene moved by both of us is now on two days: it goes where I put it
+  const dayOf = (p, id) => { const d = p.days.find((x) => x.scenes.indexOf(id) >= 0); return d ? d.id : ""; }, on = {};
+  out.days.forEach((d) => d.scenes.forEach((id) => { (on[id] = on[id] || []).push(d.id); }));
+  Object.keys(on).filter((id) => on[id].length > 1).forEach((id) => {
+    const my = dayOf(M, id), want = my !== dayOf(B, id) && on[id].indexOf(my) >= 0 ? my : dayOf(T, id), keep = on[id].indexOf(want) >= 0 ? want : on[id][0];
+    out.days = out.days.map((d) => d.id === keep ? d : Object.assign({}, d, { scenes: d.scenes.filter((x) => x !== id) }));
+  });
+  out.settings = Object.assign({}, out.settings, { days: out.days.length });
+  return normalize(out);
+}
+
 // Undo history: snapshots exclude call-sheet links and save stamps, which aren't edits.
 // Quick runs of edits (within 700 ms) count as one step; at most 80 steps.
 const HIST_GAP = 700, HIST_MAX = 80;
@@ -763,16 +824,21 @@ function histKey(plan){ const c = Object.assign({}, plan); delete c.callsheets; 
 function histNew(){ return { undo: [], redo: [], at: 0 }; }
 function histRemember(h, plan, now){
   const cur = histKey(plan);
-  if(now - h.at > HIST_GAP && h.undo[h.undo.length - 1] !== cur){ h.undo.push(cur); if(h.undo.length > HIST_MAX) h.undo.shift(); }
+  if(now - h.at > HIST_GAP && h.undo[h.undo.length - 1] !== cur){ h.undo.push(cur); if(h.undo.length > HIST_MAX){ const old = h.undo.shift(); if(h.after) h.after.delete(old); } }
   h.at = now; h.redo.length = 0;
   return h;
 }
+// What that step turned the plan into. With it, undo takes back only this device's own change and leaves a teammate's alone.
+function histSaved(h, plan){ const top = h.undo[h.undo.length - 1]; if(top !== undefined) (h.after = h.after || new Map()).set(top, histKey(plan)); return h; }
 // Returns the plan to save, or null when there's nothing to step to. Call-sheet links always stay current.
 function histStep(h, plan, back){
   const from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
   if(!from.length) return null;
-  to.push(histKey(plan));
-  const next = JSON.parse(from.pop());
+  const target = from.pop(), step = h.after || (h.after = new Map());
+  // the other end of this step: what it changed the plan to (undo), or from (redo)
+  const other = back ? step.get(target) : Array.from(step.keys()).find((k) => step.get(k) === target);
+  to.push(other !== undefined ? other : histKey(plan));
+  const next = other !== undefined ? mergePlans(JSON.parse(other), JSON.parse(target), plan) : JSON.parse(target);
   if(plan.callsheets) next.callsheets = plan.callsheets;
   if(plan.versions) next.versions = plan.versions;   // saved versions aren't undone
   h.at = 0;
@@ -864,6 +930,6 @@ function dayShots(day, shotMap){
 }
 
 const api = { VERSION_MAX, cleanVersions, saveVersion, restoreVersion, deleteVersion, scheduleFacts, compareVersion, dayFits, planCost, improvePlan, cleanAvail, availOff, setAvail, availRuns, unavailOn, DEFAULTS, MAX_DAYS, CAST_TYPES, locRoot, groupLocs, ungroupLoc, splitPlace, renamePlace, fmtEighths, parseISO, shootDates, planDates, analyzeOpts, normalize, resizeDays, reconcile, sceneMap, dayStats, autoSchedule, stripOrder, fitScore, suggestDay, dood, validate,
-  EXTRA_KINDS, cleanExtras, moveSceneIn, moveManyIn, sortDay, stripMatch, castIds, placeScenes, STATUSES, statusOf, setStatus, cleanWhere, whereOf, sunTimes, hmIn, TIME_DEFAULTS, timeSettings, estOf, dayTimes, timetable, toMin, toHM, histKey, histNew, histRemember, histStep, syncWithScript, callsheetsStale, sceneLook, sceneChanges, acceptChanges, shotsBySceneId, dayShots };
+  EXTRA_KINDS, cleanExtras, moveSceneIn, moveManyIn, sortDay, stripMatch, castIds, placeScenes, STATUSES, statusOf, setStatus, cleanWhere, whereOf, sunTimes, hmIn, TIME_DEFAULTS, timeSettings, estOf, dayTimes, timetable, toMin, toHM, histKey, histNew, histRemember, histSaved, histStep, mergePlans, syncWithScript, callsheetsStale, sceneLook, sceneChanges, acceptChanges, shotsBySceneId, dayShots };
 if(typeof module !== "undefined" && module.exports) module.exports = api; else root.CampProduction = api;
 })(typeof window !== "undefined" ? window : this);

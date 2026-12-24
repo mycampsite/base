@@ -415,6 +415,7 @@
     .card{ transition:transform .08s, border-color .1s; }
     .card:active{ transform:scale(.97); border-color:var(--accent); }
     .card .cap .top .miniBtn{ width:32px; height:32px; }
+    .card .cap .top{ flex-wrap:wrap; } .card .cap .top .shotLabel{ flex:1 1 60%; } .card .cap .top .cardActions{ flex:1 0 100%; justify-content:flex-end; }   /* the name gets its own line: beside the buttons it was cut to "Sho…" */
     .scene-item{ padding:11px 10px; }
     .scene-item:active, .tool-btn:active, .pill:active{ background:#33332e; }
     #rightRail select, #rightRail input[type=text], #rightRail textarea{ font-size:16px; height:42px; }
@@ -1291,6 +1292,7 @@ window.SB3D={
   "use strict";
 
   /* ---------------- Route / config / API: shared in camp-core.js ---------------- */
+  const sent = (p, since) => (window.CampSaves ? window.CampSaves.track(p, since) : p);   // ui.js asks before leaving while a save is stuck
   const { route, loadConfig_, apiGet, apiPost, loadScript, escapeHtml, cloudParam } = window.camp;
 
   /* ---------------- Feedback: toast + full-page error ---------------- */
@@ -1914,7 +1916,7 @@ window.SB3D={
   function wireTopbar(){
     document.getElementById("ratioSel").onchange = async (e) => {
       S.ratio = Number(e.target.value) || 2.39;
-      if(S.boardRef) S.boardRef.child("aspect").set(S.ratio); else saveLocalBoard();
+      if(S.boardRef) sent(S.boardRef.child("aspect").set(S.ratio)); else saveLocalBoard();
       if(S.view === "overview") renderOverview(); else showFocus(S.curShotKey, true);
     };
     document.getElementById("exportBtn").onclick = () => printBoard();
@@ -2177,16 +2179,16 @@ window.SB3D={
         const ref = S.boardRef.child("panels/" + fbKey(newKey) + "/strokes").push();
         const payload = Object.assign({}, copy, { pts: JSON.stringify(copy.pts) });
         delete payload._k;
-        ref.set(payload).then(() => {
+        sent(ref.set(payload)).then(() => {
           delete dst.strokes[localId]; dst.strokes[ref.key] = Object.assign({}, copy, { _k: ref.key });
         }).catch(() => {});
       }
     });
-    if(S.boardRef && dst.ref) S.boardRef.child("panels/" + fbKey(newKey) + "/ref").set(dst.ref).catch(() => {});
+    if(S.boardRef && dst.ref) sent(S.boardRef.child("panels/" + fbKey(newKey) + "/ref").set(dst.ref)).catch(() => {});
     const blk = blockingBlob(src.blocking);
     if(blk){
       dst.blocking = JSON.parse(blk);
-      if(S.boardRef) S.boardRef.child("panels/" + fbKey(newKey) + "/blocking").set(blk).catch(() => {});
+      if(S.boardRef) sent(S.boardRef.child("panels/" + fbKey(newKey) + "/blocking").set(blk)).catch(() => {});
     }
     if(Object.keys(dst.strokes).length || dst.ref || blk) markHasContentOnce();
     saveLocalBoard();
@@ -2313,7 +2315,7 @@ window.SB3D={
   function saveSceneOrder(n, shots){
     const sceneKey = sceneKeyOf(n);
     S.order[fbKey(sceneKey)] = shots.map((sh) => sh.key);
-    if(S.boardRef) S.boardRef.child("order/" + fbKey(sceneKey)).set(shots.map((sh) => sh.key)); else saveLocalBoard();
+    if(S.boardRef) sent(S.boardRef.child("order/" + fbKey(sceneKey)).set(shots.map((sh) => sh.key))); else saveLocalBoard();
   }
 
   function renderOverview(){
@@ -2758,23 +2760,34 @@ window.SB3D={
     const prev = sh[field];
     if(prev === value) return;
     sh[field] = value;
-    __pendingEdits[sh.key + "|" + field] = { v: value, t: Date.now() };
+    const edit = __pendingEdits[sh.key + "|" + field] = { v: value, t: Date.now(), hold: true };   // held until the Sheet has it
     if(sh.key === S.curShotKey) setTimeout(sheetShotTag, 0);
     if(!fromCam && SHEET_CAM_FIELDS[field]) sheetToCamera(sh);
-    setStatus("Saving…");
-    apiPost("sb_editshot", { fileId: S.fileId, shotKey: sh.key, field: field, value: value }).then((res) => {
-      if(!res || res.ok === false){
-        sh[field] = prev;
-        setStatus("Couldn't save that change: " + ((res && res.error) || "unknown error"));
-        if(S.curShotKey === sh.key) renderRightRailInfo(sh);
-        return;
+    sent(sendShotField(sh, field, edit, prev));
+  }
+  // Drive out of reach isn't a reason to throw away what was typed (it used to be put back to the old words):
+  // keep it and try again. Only a real refusal puts the old value back.
+  async function sendShotField(sh, field, edit, prev){
+    const k = sh.key + "|" + field, newest = () => __pendingEdits[k] === edit;   // false once the same box is changed again
+    for(let wait = 4000; newest(); wait = Math.min(wait * 2, 60000)){
+      setStatus("Saving…");
+      let res;
+      try{ res = await apiPost("sb_editshot", { fileId: S.fileId, shotKey: sh.key, field: field, value: edit.v }); }
+      catch(err){ res = { ok:false, error: err.message || String(err) }; }
+      if(!newest()) return;
+      if(res && (res.network || res.transient)){
+        setStatus("Not saved yet: " + res.error + " Trying again shortly. Keep this tab open.", true);
+        await sent(new Promise((go) => { const t = setTimeout(go, wait); window.addEventListener("online", () => { clearTimeout(t); go(); }, { once: true }); }), 0);
+        continue;
       }
-      setStatus("Saved · " + new Date().toLocaleTimeString()); livePing();
-    }).catch((err) => {
-      sh[field] = prev;
-      setStatus("Couldn't save that change: " + (err.message || err));
-      if(S.curShotKey === sh.key) renderRightRailInfo(sh);
-    });
+      if(res && res.ok !== false){ edit.hold = false; edit.t = Date.now(); setStatus("Saved · " + new Date().toLocaleTimeString()); livePing(); return; }
+      delete __pendingEdits[k];
+      const cur = S.shots.find((x) => x.key === sh.key) || sh;
+      cur[field] = prev;
+      setStatus("Couldn't save that change: " + ((res && res.error) || "unknown error"), true);
+      if(S.curShotKey === cur.key) renderRightRailInfo(cur);
+      return;
+    }
   }
 
   function buildToolbar(){
@@ -3050,7 +3063,7 @@ window.SB3D={
       LIVE.pushed[ref.key] = localId;
       const payload = Object.assign({}, stroke, { pts: JSON.stringify(stroke.pts) });
       delete payload._k;
-      ref.set(payload).then(() => {
+      sent(ref.set(payload)).then(() => {
         delete LIVE.pushed[ref.key];
         // Undone while it was still uploading: take it back out of the cloud too (it used to reappear)
         if(!p.strokes[localId] && !p.strokes[ref.key]){ ref.remove().catch(() => {}); setStatus("Saved · " + new Date().toLocaleTimeString()); return; }
@@ -3088,7 +3101,7 @@ window.SB3D={
     (S.redo[rk] = S.redo[rk] || []).push(Object.assign({}, stroke, { pts: (stroke.pts || []).map((pt) => pt.slice()) }));
     redrawStack();
     updateUndoState();
-    if(S.boardRef && !/^l\d/.test(last)) S.boardRef.child("panels/" + fbKey(S.curShotKey) + "/strokes/" + last).remove();
+    if(S.boardRef && !/^l\d/.test(last)) sent(S.boardRef.child("panels/" + fbKey(S.curShotKey) + "/strokes/" + last).remove());
     else if(!S.boardRef) saveLocalBoard();
   }
   function redoStroke(){
@@ -3251,7 +3264,7 @@ window.SB3D={
       if(LIVE.blkSeen[k] === blk) return;          // nothing new (e.g. someone else's version just arrived)
       LIVE.blkSeen[k] = blk; LIVE.blkMine[k] = Date.now();
       setStatus("Saving…");
-      S.boardRef.child("panels/" + k + "/blocking").set(blk)
+      sent(S.boardRef.child("panels/" + k + "/blocking").set(blk))
         .then(() => setStatus("Saved · " + new Date().toLocaleTimeString()))
         .catch((err) => { delete LIVE.blkSeen[k]; setStatus("3D blocking not saved to the cloud (" + ((err && err.message) || err) + ").", true); });
     }, 700);
@@ -3259,7 +3272,7 @@ window.SB3D={
   function saveBlockSets(sets){
     S.blockSets = sets || {};
     if(!S.boardRef){ saveLocalBoard(); return; }
-    S.boardRef.child("blockSets").set(JSON.stringify(S.blockSets))
+    sent(S.boardRef.child("blockSets").set(JSON.stringify(S.blockSets)))
       .catch((err) => setStatus("Saved location not stored in the cloud (" + ((err && err.message) || err) + ").", true));
   }
   function setMode3d(m){
@@ -3603,8 +3616,8 @@ window.SB3D={
     if(blk){ p.blocking = null; S.mode3d = "draw"; }
     __hist[fbKey(k)] = []; __histRedo[fbKey(k)] = [];
     if(S.boardRef){
-      if(ink) S.boardRef.child("panels/" + fbKey(k) + "/strokes").remove().catch(() => {});
-      if(blk) S.boardRef.child("panels/" + fbKey(k) + "/blocking").remove().catch(() => {});
+      if(ink) sent(S.boardRef.child("panels/" + fbKey(k) + "/strokes").remove()).catch(() => {});
+      if(blk) sent(S.boardRef.child("panels/" + fbKey(k) + "/blocking").remove()).catch(() => {});
     }else saveLocalBoard();
     showFocus(k, true);
     notify((ink && blk ? "Shot cleared" : ink ? "Drawing cleared" : "3D blocking cleared") + " — Undo brings it back.");
@@ -3623,9 +3636,9 @@ window.SB3D={
       if(c.ink) Object.keys(p.strokes).forEach((sk) => {
         if(/^l\d/.test(sk)) return;
         const st = p.strokes[sk], payload = Object.assign({}, st, { pts: JSON.stringify(st.pts || []) }); delete payload._k;
-        S.boardRef.child("panels/" + fbKey(c.key) + "/strokes/" + sk).set(payload).catch(() => {});
+        sent(S.boardRef.child("panels/" + fbKey(c.key) + "/strokes/" + sk).set(payload)).catch(() => {});
       });
-      const blk = c.blk && blockingBlob(p.blocking); if(blk) S.boardRef.child("panels/" + fbKey(c.key) + "/blocking").set(blk).catch(() => {});
+      const blk = c.blk && blockingBlob(p.blocking); if(blk) sent(S.boardRef.child("panels/" + fbKey(c.key) + "/blocking").set(blk)).catch(() => {});
     }else saveLocalBoard();
     showFocus(c.key, true);
     notify("Shot restored.");
@@ -3698,7 +3711,7 @@ window.SB3D={
       if(!res || res.ok === false){ notify((res && res.error) || "Couldn't upload that image.", true); return; }
       const p = panelData(shotKey);
       p.ref = { imageId: res.imageId };
-      if(S.boardRef) S.boardRef.child("panels/" + fbKey(shotKey) + "/ref").set(p.ref);
+      if(S.boardRef) sent(S.boardRef.child("panels/" + fbKey(shotKey) + "/ref").set(p.ref));
       markHasContentOnce();
       saveLocalBoard();
       notify("Reference photo added");
