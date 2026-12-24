@@ -61,6 +61,7 @@ const FAKE = {
   "firebase-database.js": `const DB = ${JSON.stringify(DB)}, snap = (v) => ({ val: () => v == null ? null : v, exists: () => v != null });
     export const getDatabase = () => ({}), ref = (d, p) => ({ p }), set = async () => {}, update = async () => {}, remove = async () => {}, runTransaction = async () => ({ committed: true });
     export const onDisconnect = () => ({ remove: async () => {}, set: async () => {} });
+    export const get = async (r) => snap(DB[r.p]);
     export const onValue = (r, f) => { setTimeout(() => f(snap(DB[r.p])), 0); return () => {}; };`
 };
 const signedIn = async (ctx) => {
