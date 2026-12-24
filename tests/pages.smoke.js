@@ -54,6 +54,26 @@ let BASE = "";
   await page(browser, "hub opens", "/index.html");
   await page(browser, "library opens", "/library.html");
   await page(browser, "editor shows the script's scenes", "/editor.html?fileId=f1", (p) => expect(p, () => /SMOKE/.test(document.body.innerText) && /INT\. HOUSE/.test(document.body.innerText), "the script title and scenes"));
+  await page(browser, "editor: a link can't point Camp at another server", "/editor.html?fileId=f1&cloud=" + encodeURIComponent("http://127.0.0.1:9/api"), async (p) => {
+    await expect(p, () => /INT\. HOUSE/.test(document.body.innerText), "the script, from the saved server");
+    await expect(p, () => localStorage.getItem("SCRIPTY_CLOUD_ENDPOINT_V1") === location.origin + "/api", "the saved server address left alone");
+  });
+  await page(browser, "editor: offline in a live session is never called Saved, and the text is offered back", "/editor.html?fileId=f1", async (p) => {
+    const type = (t) => p.evaluate((x) => { const l = document.querySelector('#scriptEditor .line[data-type="action"]'), r = document.createRange(), g = getSelection(); r.selectNodeContents(l); r.collapse(false); g.removeAllRanges(); g.addRange(r); document.execCommand("insertText", false, x); }, t);
+    const kept = () => p.evaluate(() => ({ pill: document.getElementById("saveStateNum").textContent, rec: Object.keys(localStorage).some((k) => k.startsWith("SCRIPTY_UNSYNCED_V1")) }));
+    const want = (k, pill, rec, what) => { if(!pill.test(k.pill) || k.rec !== rec) throw new Error("expected " + what + ", got " + JSON.stringify(k)); };
+    // a teammate saves to Drive; the room is a stand-in that confirms a change only when told to
+    await p.evaluate(() => { const s = window.__scriptyLive._state; s.active = true; s.leader = false; s.fb = { database: { ServerValue: { TIMESTAMP: 0 } } }; s.room = { update: () => new Promise((ok) => { window.__ack = ok; }) }; });
+    await type(" ONE"); await p.waitForTimeout(3200);
+    want(await kept(), /Unsaved/, true, "an unconfirmed change kept on this device");
+    await p.evaluate(() => window.__ack()); await p.waitForTimeout(3000);
+    want(await kept(), /^Saved$/, false, "Saved once the room confirms");
+    await p.context().setOffline(true); await type(" TWO"); await p.waitForTimeout(3200);
+    want(await kept(), /Offline/, true, "Offline, kept on this device");
+    let file = ""; p.on("dialog", (d) => d.accept()); p.on("download", async (d) => { file = fs.readFileSync(await d.path(), "utf8"); });
+    await p.context().setOffline(false); await p.goto(BASE + "/editor.html?fileId=f1"); await p.waitForTimeout(3500);
+    if(!/ONE TWO/.test(file)) throw new Error("expected the offline text offered back as a file");
+  });
   await page(browser, "editor: tag selected words for the breakdown", "/editor.html?fileId=f1", async (p) => {
     await p.evaluate(() => localStorage.clear());
     await expect(p, () => !!document.querySelector('#scriptEditor .line[data-type="action"]') && !!window.CampBdTag, "the script and the tagger");
