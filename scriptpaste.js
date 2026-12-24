@@ -51,6 +51,9 @@ function build(rows, how){
   }
   if(!rows.length) return [];
   const n = rows.length, inds = rows.filter((r) => r.ind != null).map((r) => r.ind);
+  // A title page above the script ("Written by") is kept as plain lines
+  const start = rows.findIndex((r) => isScene(r.s) || /^FADE (IN|UP)\b/.test(r.s)), by = rows.findIndex((r) => /^((screenplay|teleplay|story|script|written|created|directed)( and \w+)? )?by\b/i.test(r.s));
+  if(by >= 0 && by < Math.min(start, 12)) rows.slice(0, start).forEach((r) => { r.title = true; });
   // Column positions, measured from the names and the speech under them
   let base = inds.length ? Math.min(...inds) : 0, useInd = false;
   if(inds.length === n){
@@ -89,6 +92,7 @@ function build(rows, how){
     const open = last && last.type === "parenthetical" && !gap && !/\)$/.test(last.s);
     const speech = prev === "character" || isSpeech(prev), rel = r.ind == null ? 0 : r.ind - base;
     if(r.hint) type = r.hint;
+    else if(r.title || (/^FADE (IN|UP)[.:]?$/.test(s) && !r.right)) type = "action";
     else if(r.keep){ type = "dialogue"; join = !!last && last.type === "dialogue"; }
     else if(isScene(s) && !(speech && !gap && !upper(s))) type = "scene";
     else if(r.right) type = "transition";
@@ -118,7 +122,7 @@ function build(rows, how){
         else type = !spaced && ended(above.s) && (narrates(s) || opensOnName(s) || someoneActs(s) || (next && next.s.length > W.dialogue && full(s, next.s, "action"))) ? "action" : "dialogue";
       }else type = "action";
     }
-    if(!r.hint && wrapped && last && last.type === type && !gap && !join){
+    if(!r.hint && !r.title && wrapped && last && last.type === type && !gap && !join){
       if(type === "action" || type === "dialogue") join = full(above.end, s, type) || (above.s.length > 24 && !ended(above.s) && /^\p{Ll}/u.test(s));
       else if(type === "parenthetical") join = open;
     }

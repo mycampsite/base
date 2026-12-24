@@ -8774,7 +8774,12 @@ function pasteFromClipboard(got){
   const speech = (el) => el.dataset.type === "dialogue" || el.dataset.type === "parenthetical";
   if(hasL && !joinL){ const a = nextLine(line); if(a && !isBlank(a) && !isBlank(line) && !(speech(a) && (speech(line) || type0 === "character"))) ensureBlankLineAfter(line); }
   if(rest && !isBlank(endEl) && !isBlank(rest) && !(speech(rest) && (speech(endEl) || endEl.dataset.type === "character"))) ensureBlankLineAfter(endEl);
-  for(const el of res.exact ? [put[0], endEl] : put){ if(el.isConnected) try{ _applyBoundarySpacing(el); }catch(_e){} }
+  if(res.exact){
+    const top = put[0], over = previousLine(top);
+    if((top.dataset.type === "scene" || top.dataset.type === "character") && over && over.dataset.type !== "scene" && !isBlank(over)) ensureBlankLineBefore(top);
+    const under = nextLine(endEl);
+    if(endEl.dataset.type === "scene" && under && under.dataset.type !== "scene" && !isBlank(under)) ensureBlankLineAfter(endEl);
+  }else for(const el of put) try{ _applyBoundarySpacing(el); }catch(_e){}
   const next = nextLine(endEl);
   if(next && !isBlank(next)) try{ _applyBoundarySpacing(next); }catch(_e){}
   placeCaretAtLineIndex(endEl.dataset.id, endLen);
