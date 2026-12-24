@@ -4,10 +4,10 @@
 <meta name="camp-build" content="__BUILD__">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-<link rel="stylesheet" href="ui.css?v=2">
+<link rel="stylesheet" href="ui.css">
 <script src="signin.js" defer></script>
 <script src="idtoken.js"></script>
-<script src="ui.js?v=2" defer></script>
+<script src="ui.js" defer></script>
 <title>Camp</title>
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -11067,10 +11067,9 @@ let __saveError = "";
     const id = meta && meta.saveId;
     return !!id && (__mySaveIds.includes(id) || (Array.isArray(extraIds) && extraIds.includes(id)));
   }
-  // live: kept by someone who wasn't the one saving to Drive (their changes only travel through the live room)
-  function __markUnsynced(live){
+  function __markUnsynced(){
     try{ persistDocToStorage({ quiet:true, source:"offline" }); }catch(_e){}
-    try{ lsSet(__unsyncKey(), JSON.stringify({ at: new Date().toISOString(), baseRev: Number(__cloud.lastKnownRemoteRev || 0), fileId: __cloud.fileId || "", pid: __cloud.pid || "", storeKey: STORAGE_KEY_V2, sent: __mySaveIds.slice(), live: !!live })); }catch(_e){}
+    try{ lsSet(__unsyncKey(), JSON.stringify({ at: new Date().toISOString(), baseRev: Number(__cloud.lastKnownRemoteRev || 0), fileId: __cloud.fileId || "", pid: __cloud.pid || "", storeKey: STORAGE_KEY_V2, sent: __mySaveIds.slice() })); }catch(_e){}
   }
   // Save was refused as "newer version in Drive": was that newer version our own late save?
   async function __adoptOwnLateSave(baseRev){
@@ -11119,9 +11118,7 @@ let __saveError = "";
       __clearUnsynced();
       return;
     }
-    // Kept during a live session: the live room may hold teammates' changes, and joining it would replace a restored
-    // copy, so offer the file instead of putting it back over the script.
-    if(driveRev <= Number(rec.baseRev || 0) && !rec.live){
+    if(driveRev <= Number(rec.baseRev || 0)){
       if(confirm(`Some changes you made offline on this device (${when}) never reached Drive.\n\nOK = bring them back and save them now\nCancel = throw them away`)){
         local.meta = Object.assign({}, local.meta || {}, driveDoc.meta || {});
         applyState(local, null);
@@ -11130,7 +11127,7 @@ let __saveError = "";
       }
       __clearUnsynced();
     }else{
-      if(confirm(`Changes you made offline on this device (${when}) never reached Drive, ${rec.live ? "and other people were editing this script too" : "but this script was changed somewhere else since"}.\n\nOK = download your offline version as a backup file (nothing is overwritten)\nCancel = throw it away`)){
+      if(confirm(`Changes you made offline on this device (${when}) never reached Drive, but this script was changed somewhere else since.\n\nOK = download your offline version as a backup file (nothing is overwritten)\nCancel = throw it away`)){
         const blob = new Blob([JSON.stringify(local, null, 2)], { type: "application/json" });
         const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
         a.download = ((local.title && local.title.title) || "Script") + " (offline copy).json";
@@ -11164,12 +11161,6 @@ function persistDocToCloud(opts={}){
   // Live session: one person saves to Drive for everyone (no "newer version" clashes)
   try{
     if(window.__scriptyLive && window.__scriptyLive.isActive() && !window.__scriptyLive.isLeader() && __cloud && __cloud.fileId){
-      // Not with the team yet (offline, or Firebase hasn't confirmed): it isn't saved, so keep it on this device and say so
-      if(__liveUndelivered()){
-        __LIVE.held = true; __autosaveDirty = true; __markUnsynced(true); try{ updateSaveState(); }catch(_e){}
-        return Promise.resolve(false);
-      }
-      if(__LIVE.held){ __LIVE.held = false; __clearUnsynced(); }
       __autosaveDirty = false; try{ updateSaveState(); }catch(_e){}
       return Promise.resolve(true);
     }
@@ -11341,10 +11332,10 @@ async function __handleConflict(source, d, name){
   async function bootLoadFromCloudIfNeeded_(){
     const route = getEditorRoute_();
 
+    // If the editor is opened with ?cloud=..., store it so index/editor stay synced
+    if(route.cloud) setCloudEndpoint(route.cloud);
+
     await loadConfigCloud_();
-    // ?cloud=... only counts when it is the address in config.json. Anything else is ignored: the saved password and
-    // sign-in token go to this address and its replies run as code, so a link must never be able to choose it.
-    if(route.cloud && normalizeEndpoint(route.cloud) === __CONFIG_CLOUD_ENDPOINT) setCloudEndpoint(route.cloud);
     __cloud.endpoint = getCloudEndpoint();
     __cloud.pid = route.pid || "";
     __cloud.name = route.name || "";
@@ -11707,8 +11698,6 @@ function markDirty(){
 
       if(okLocal && okCloud){
         showSaveToast("ok", "Saved", 1400);
-      }else if(okLocal && __LIVE.held){
-        showSaveToast("err", "Not with your team yet: your changes are kept on this device.", 5000);
       }else if(!__cloudPaused && !__cloudBlocked){
         showSaveToast("err", "Save failed" + (__saveError ? ": " + __saveError : ""), 5000);
       }
@@ -14351,7 +14340,7 @@ ${TP.join("\n")}
   // Shared scripts get a secret room. Each paragraph is stored by its id with a position number,
   // so two people editing different lines never clash; the same line = last edit wins.
   // One person ("leader") saves to Drive for everyone.
-  const __LIVE = { active:false, uid:"", room:null, leader:false, presence:{}, synced:new Map(), meta:{ title:"", comments:"", notes:"", settings:"" }, queue:[], applying:false, tickT:0, rafId:0, joinedAt:0, hb:0, fb:null, unacked:0, failed:false, held:false };
+  const __LIVE = { active:false, uid:"", room:null, leader:false, presence:{}, synced:new Map(), meta:{ title:"", comments:"", notes:"", settings:"" }, queue:[], applying:false, tickT:0, rafId:0, joinedAt:0, hb:0, fb:null };
   window.__scriptyLive = { isActive: () => __LIVE.active, isLeader: () => __LIVE.leader, presence: () => Object.assign({}, __LIVE.presence), uid: () => __LIVE.uid, _state: __LIVE };
   const __LIVE_SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
   function __liveLoadScript(src){
@@ -14412,8 +14401,6 @@ ${TP.join("\n")}
   }
 
   // ----- send local changes -----
-  // True while this person's changes haven't reached the live room. A refused change is never sent again, so that lasts until a reload.
-  function __liveUndelivered(){ return __offline || __LIVE.unacked > 0 || __LIVE.failed; }
   function __liveLocalChanged(){
     if(!__LIVE.active || __LIVE.applying) return;
     clearTimeout(__LIVE.tickT);
@@ -14437,8 +14424,7 @@ ${TP.join("\n")}
     if(!Object.keys(up).length) return;
     const TS = __LIVE.fb.database.ServerValue.TIMESTAMP;
     up["meta/editedAt"] = TS; up["meta/by"] = __LIVE.uid;
-    __LIVE.unacked++;
-    __LIVE.room.update(up).then(() => { __LIVE.unacked--; if(__LIVE.held && !__liveUndelivered()) scheduleAutosave(); }, (e) => { __LIVE.unacked--; __LIVE.failed = true; console.warn("Live sync failed", e); __liveStatus("Live sync problem: " + (e && e.message || e)); });
+    __LIVE.room.update(up).catch((e) => { console.warn("Live sync failed", e); __liveStatus("Live sync problem: " + (e && e.message || e)); });
   }
 
   // ----- receive remote changes -----

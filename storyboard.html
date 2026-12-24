@@ -4,10 +4,10 @@
 <meta name="camp-build" content="__BUILD__">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="ui.css?v=2">
+<link rel="stylesheet" href="ui.css">
 <script src="signin.js" defer></script>
 <script src="idtoken.js"></script>
-<script src="ui.js?v=2" defer></script>
+<script src="ui.js" defer></script>
 <title>Storyboard — Camp</title>
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -259,14 +259,6 @@
   .refAdd{ width:100%; background:none; border-style:dashed; color:var(--muted); font-size:12px; text-align:left; }
   .refAdd:hover{ color:#f2f0ec; }
   #b3dWrap .lockNote{ margin:0 0 6px; color:#e0a0a0; }
-  .scene-item.dropIn{ outline:2px solid var(--accent); outline-offset:-2px; }
-  #binBtn{ margin-top:8px; width:100%; padding:7px 10px; border:0; border-radius:8px; background:none; color:var(--muted); font-size:12px; text-align:left; }
-  #binBtn:hover{ color:#f2f0ec; background:#232320; }
-  .binList{ display:flex; flex-direction:column; gap:8px; max-height:52vh; overflow:auto; }
-  .binRow{ display:flex; align-items:center; gap:10px; padding:8px; border:1px solid var(--border); border-radius:10px; }
-  .binRow canvas{ width:96px; border-radius:4px; background:var(--paper); flex:none; }
-  .binRow .t{ flex:1; min-width:0; font-size:12.5px; } .binRow .t small{ display:block; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .b3dLink{ display:flex; align-items:center; gap:8px; margin-top:8px; font-size:12px; color:#c8c6c0; cursor:pointer; }
   .card.dropBefore{ box-shadow:inset 4px 0 0 var(--accent); }
   .card.dropAfter{ box-shadow:inset -4px 0 0 var(--accent); }
   .peerDots{ display:inline-flex; gap:3px; margin-left:2px; }
@@ -379,7 +371,6 @@
     body.overviewView .scene-item{ flex:0 0 auto; border:1px solid var(--border); padding:6px 10px; }
     body.overviewView .scene-item.active{ padding-left:10px; border-left:1px solid var(--accent); }
     body.overviewView .scene-item .sub{ display:none; }
-    body.overviewView #binBtn{ margin-top:0; width:auto; flex:0 0 auto; white-space:nowrap; }
     body.overviewView #newSceneBtn{ margin-top:0; width:auto; flex:0 0 auto; white-space:nowrap; padding:7px 10px; }
     #main{ flex:1 0 auto; overflow:visible; }
     #gridScroll{ overflow:visible; padding:16px 12px; }
@@ -424,7 +415,6 @@
     .card{ transition:transform .08s, border-color .1s; }
     .card:active{ transform:scale(.97); border-color:var(--accent); }
     .card .cap .top .miniBtn{ width:32px; height:32px; }
-    .card .cap .top{ flex-wrap:wrap; } .card .cap .top .shotLabel{ flex:1 1 60%; } .card .cap .top .cardActions{ flex:1 0 100%; justify-content:flex-end; }   /* the name gets its own line: beside the buttons it was cut to "Sho…" */
     .scene-item{ padding:11px 10px; }
     .scene-item:active, .tool-btn:active, .pill:active{ background:#33332e; }
     #rightRail select, #rightRail input[type=text], #rightRail textarea{ font-size:16px; height:42px; }
@@ -522,7 +512,6 @@
 <div id="sbToast" role="status" aria-live="polite"><span id="sbToastMsg"></span></div>
 
 <script src="camp-core.js"></script>
-<script src="shotkeys.js?v=1"></script>
 <script src="breakdown.js"></script>
 <script>
 /* ================= 3D blocking engine (SB3D) =================
@@ -1302,17 +1291,13 @@ window.SB3D={
   "use strict";
 
   /* ---------------- Route / config / API: shared in camp-core.js ---------------- */
-  const sent = (p, since) => (window.CampSaves ? window.CampSaves.track(p, since) : p);   // ui.js asks before leaving while a save is stuck
-  const KEYS = window.CampShotKeys;
   const { route, loadConfig_, apiGet, apiPost, loadScript, escapeHtml, cloudParam } = window.camp;
 
   /* ---------------- Feedback: toast + full-page error ---------------- */
   let __toastT = 0;
-  function notify(msg, isErr, ms, act){
+  function notify(msg, isErr, ms){
     const t = document.getElementById("sbToast"); if(!t) return;
     document.getElementById("sbToastMsg").textContent = String(msg || "");
-    const old = t.querySelector("button"); if(old) old.remove();
-    if(act){ const b = document.createElement("button"); b.type = "button"; b.textContent = act.label; b.onclick = () => { t.classList.remove("show"); b.remove(); act.go(); }; t.appendChild(b); }
     t.classList.toggle("err", !!isErr);
     t.classList.add("show");
     clearTimeout(__toastT); __toastT = setTimeout(() => t.classList.remove("show"), ms || (isErr ? 6000 : 2600));
@@ -1368,8 +1353,6 @@ window.SB3D={
         dst.strokes = Object.assign({}, src.strokes || {}, dst.strokes || {});
         if(!dst.ref && src.ref) dst.ref = src.ref;
         if(!dst.blocking && src.blocking) dst.blocking = src.blocking;
-        if(!dst.meta && src.meta) dst.meta = src.meta;
-        if(!dst.name && src.name) dst.name = src.name;
         moved += add.length;
       });
       done.push(oldRef);
@@ -1456,7 +1439,10 @@ window.SB3D={
     {
       const panels = {};
       Object.keys(S.panelsCache).forEach((k) => {
-        const raw = panelToRaw(S.panelsCache[k]); if(raw) panels[k] = raw;
+        const p = S.panelsCache[k]; const strokes = {};
+        Object.keys(p.strokes || {}).forEach((sk) => { const c = Object.assign({}, p.strokes[sk]); delete c._k; strokes[sk] = c; });
+        const blk = blockingBlob(p.blocking);
+        if(Object.keys(strokes).length || p.ref || blk) panels[k] = { strokes, ref: p.ref || null, blocking: blk };
       });
       try{ localStorage.setItem(localKey(), JSON.stringify({ aspect: S.ratio, order: S.order, panels, blockSets: S.blockSets })); setStatus("Saved on this device"); }
       catch(_e){ setStatus("Couldn't save on this device (browser storage is full or blocked).", true); }
@@ -1558,7 +1544,6 @@ window.SB3D={
         S.blockSets = parseBlob(local.blockSets) || {};
       }
     }
-    applyNames();
     document.getElementById("ratioSel").value = String(S.ratio);
 
     sbLoadStep(null, 100); document.getElementById("loading").style.display = "none";
@@ -1570,9 +1555,8 @@ window.SB3D={
     renderOverview();
     startShotlistWatch();
     if(S.boardRef) startLive().catch((e) => console.warn("Live storyboard unavailable", e));
-    if(cached){ sbHold(true); sbConfirm(loadP, slEarly, cached).then(finishRemovals); }
-    else finishRemovals();
-    if(!cached) sbCachePut({ title: S.title, room: S.roomKey, prev: S.prevRooms, sl });
+    if(cached){ sbHold(true); sbConfirm(loadP, slEarly, cached); }
+    else sbCachePut({ title: S.title, room: S.roomKey, prev: S.prevRooms, sl });
   }
 
   /* ---------------- Live collaboration ----------------
@@ -1651,10 +1635,8 @@ window.SB3D={
       if(one){ p.strokes[sk] = one; inkChanged = true; }
     });
     Object.keys(p.strokes).forEach((sk) => { if(!/^l\d/.test(sk) && !R[sk] && !LIVE.pushed[sk]){ delete p.strokes[sk]; inkChanged = true; } });
-    if(((v.ref && v.ref.imageId) || "") !== ((p.ref && p.ref.imageId) || "")){ p.ref = v.ref || null; p._refImg = null; p._refImgId = null; inkChanged = true;
-      if(p.ref && S.view === "focus" && fbKey(S.curShotKey) === k) try{ loadReferenceThumb(p.ref.imageId, S.curShotKey); }catch(_e){} }
-    if((v.meta || "") !== (p.meta || "")){ if(v.meta) p.meta = v.meta; else delete p.meta; if(S.view === "overview") syncBinBtn(); }
-    if((v.name || "") !== (p.name || "")){ if(v.name) p.name = String(v.name); else delete p.name; applyNames(); showName(k); }
+    if((v.ref || null) !== (p.ref || null)){ p.ref = v.ref || null; p._refImg = null; p._refImgId = null; inkChanged = true;
+      if(p.ref && S.view === "focus" && fbKey(S.curShotKey) === k) try{ loadReferenceThumb(p.ref, S.curShotKey); }catch(_e){} }
     const blk = v.blocking || null;
     if(blk && !(k in LIVE.blkSeen) && blockingBlob(p.blocking) === blk) LIVE.blkSeen[k] = blk;   // first sight: already have it
     const wasOn = !!(p.blocking && p.blocking.on);
@@ -1670,11 +1652,6 @@ window.SB3D={
     }else if(!blk && p.blocking && !(__blkSaveT && __blkSaveT[k])){ p.blocking = null; inkChanged = true; }
     if(S.view === "focus" && fbKey(S.curShotKey) === k && wasOn !== !!(p.blocking && p.blocking.on)){ showFocus(S.curShotKey, true); return; }
     if(inkChanged) liveDirty(k);
-  }
-  function showName(k){
-    const sh = S.shots.find((x) => fbKey(x.key) === k); if(!sh) return;
-    const card = document.querySelector(`.card[data-shot-key="${CSS.escape(sh.key)}"] .shotLabel`); if(card) card.textContent = "Shot " + sh.shot;
-    if(S.view === "focus" && S.curShotKey === sh.key){ const el = document.getElementById("fShot"); if(el && el !== document.activeElement) el.value = sh.shot; }
   }
   function drawPeerInk(cv){
     const k = fbKey(S.curShotKey);
@@ -1767,7 +1744,6 @@ window.SB3D={
       const v = parseBlob(sn.val()) || {}; if(JSON.stringify(v) === JSON.stringify(S.blockSets)) return;
       S.blockSets = v; if(window.SB3D && SB3D.loaded()) SB3D.setLocations(v);
     });
-    S.boardRef.child("lock").on("value", (sn) => onLock(sn.val()));
     // in-progress strokes and 3D from other people
     const L = LIVE.room.child("storyboardLive");
     L.on("child_added", (sn) => { if(sn.key !== LIVE.uid) applyPeerLive(sn.key, sn.val()); });
@@ -1938,7 +1914,7 @@ window.SB3D={
   function wireTopbar(){
     document.getElementById("ratioSel").onchange = async (e) => {
       S.ratio = Number(e.target.value) || 2.39;
-      if(S.boardRef) sent(S.boardRef.child("aspect").set(S.ratio)); else saveLocalBoard();
+      if(S.boardRef) S.boardRef.child("aspect").set(S.ratio); else saveLocalBoard();
       if(S.view === "overview") renderOverview(); else showFocus(S.curShotKey, true);
     };
     document.getElementById("exportBtn").onclick = () => printBoard();
@@ -1979,7 +1955,7 @@ window.SB3D={
      focus view into the overview before it ever leaves the page for the Library. ---------------- */
   function onPopState(e){
     const st = e.state || { view: "overview" };
-    if(st.view === "focus" && st.shotKey && !boardMoving()) showFocus(st.shotKey, true);
+    if(st.view === "focus" && st.shotKey) showFocus(st.shotKey, true);
     else{ renderLeftRailScenes(); renderOverview(); if(st.scrollScene) scrollToScene(st.scrollScene); }
   }
   function goToOverview(scrollScene){
@@ -1988,7 +1964,6 @@ window.SB3D={
     if(scrollScene) scrollToScene(scrollScene);
   }
   function enterFocus(shotKey){
-    if(mustWait()) return;
     history.pushState({ view: "focus", shotKey: shotKey }, "", location.href);
     showFocus(shotKey, true);
   }
@@ -2021,7 +1996,7 @@ window.SB3D={
 
   /* ---------------- Left rail: scenes ---------------- */
   function sceneHasInk(n){ return (S.shotsByScene[n] || []).some((sh) => panelHasInk(sh.key)); }
-  function sceneKeyOf(n){ const shots = S.shotsByScene[n] || []; if(shots.length) return KEYS.sceneKey(shots[0].key); const sc = S.scenes.find((x) => x.n === n); return sc ? String(sc.id || "") : ""; }
+  function sceneKeyOf(n){ const shots = S.shotsByScene[n] || []; return shots.length ? shots[0].key.split(":")[1] : ""; }
   // Heading is the compact slug used everywhere as the scene's short label: number, INT/EXT,
   // DAY/NIGHT — the three things you need at a glance to navigate or shoot in order. Location
   // and cast are longer-form, so they live in the subheading underneath instead.
@@ -2054,10 +2029,6 @@ window.SB3D={
         S.curScene = sc.n;
         if(S.view === "focus") goToOverview(sc.n); else { scrollToScene(sc.n); syncRailActive(); }
       };
-      // Drop a shot on a scene here to move it there (handy when the scene is far down the board)
-      item.addEventListener("dragover", (e) => { if(__dragShot && __dragShot.sceneN !== sc.n){ e.preventDefault(); item.classList.add("dropIn"); } });
-      item.addEventListener("dragleave", () => item.classList.remove("dropIn"));
-      item.addEventListener("drop", (e) => { item.classList.remove("dropIn"); if(__dragShot && __dragShot.sceneN !== sc.n){ e.preventDefault(); dropShot(sc.n, null, "end"); } });
       const del = item.querySelector(".sceneDel");
       if(del) del.onclick = (e) => { e.stopPropagation(); removeScene(sc); };
       list.appendChild(item);
@@ -2069,7 +2040,6 @@ window.SB3D={
     addBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg> New scene`;
     addBtn.onclick = () => openNewSceneModal();
     rail.appendChild(addBtn);
-    syncBinBtn();
   }
   function xIcon(){ return `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 5l14 14M19 5L5 19"/></svg>`; }
 
@@ -2112,472 +2082,120 @@ window.SB3D={
         set: setEl.value.trim(),
         cast: shade.querySelector("#nsCast").value.trim()
       };
-      close();
-      const ok = await structural("Adding the scene…", async () => {
-        const had = {}; S.shots.forEach((x) => { had[x.key] = 1; });
-        const res = await listAfter("sb_addscene", body, (sl) => sl.scenes.length > S.scenes.length, "Couldn't add that scene.");
-        if(!res) throw new Error("The scene hasn't shown up in the Shot List yet. Reload the board in a minute.");
-        const up = {};
-        for(const x of res.shots) if(!had[x.key]) await setOldAside(x.key, up);
-        applyShotlistData(res); await writeBoard(up);
-      });
-      if(!ok) return;
-      const added = S.scenes[S.scenes.length - 1];
-      if(added){ S.curScene = added.n; scrollToScene(added.n); }
-      setStatus("Scene added · Saved to the Shot List Sheet");
+      try{
+        const res = await apiPost("sb_addscene", body);
+        if(!res || res.ok === false) throw new Error((res && res.error) || "Couldn't add that scene.");
+        close();
+        applyShotlistData(res); livePing();
+        const added = S.scenes[S.scenes.length - 1];
+        renderLeftRailScenes(); renderOverview();
+        if(added){ S.curScene = added.n; scrollToScene(added.n); }
+        setStatus("Scene added · Saved to the Shot List Sheet");
+      }catch(err){
+        btn.textContent = "Add scene"; btn.disabled = false;
+        notify(String(err.message || err), true);
+      }
     };
-  }
-
-  /* ---------------- Adding, deleting, moving and duplicating shots ----------------
-     These change which key each shot answers to (see shotkeys.js), so they run one at a time: earlier edits finish
-     first, the board waits, the Shot List is changed and read back, then the drawings follow in a single write.
-     Nothing is thrown away: a deleted shot, or an old drawing found under a new shot's key, is set aside as a
-     "bin_…" panel (with the shot's details in .meta) and can be put back from Deleted shots. */
-  let __opBusy = false, __opGen = 0;
-  const later = (ms) => new Promise((go) => setTimeout(go, ms));
-  function inTime(p, ms, msg){ let t = 0; return Promise.race([p, new Promise((_ok, no) => { t = setTimeout(() => no(new Error(msg)), ms); })]).finally(() => clearTimeout(t)); }
-  const sceneN = (n) => S.scenes.find((x) => x.n === n);
-  const inScene = (sl, sk) => sl.shots.filter((x) => KEYS.sceneKey(x.key) === sk);
-  const goodList = (sl) => !!sl && sl.ok !== false && Array.isArray(sl.shots) && Array.isArray(sl.scenes);
-
-  // One person changes the board's shots at a time, whichever device they're on: two at once would count the same rows
-  // differently. The lock sits beside the drawings, is renewed while the change runs, and runs out by itself if the tab dies.
-  const LOCK_MS = 90000, LOCK_ID = Math.random().toString(36).slice(2, 12);
-  let __lockLost = false, __lockAt = 0;   // __lockAt: this device's clock when the lock was last known to be ours
-  const lockLive = (L) => !!L && L.id !== LOCK_ID && Date.now() + LIVE.offset - Number(L.at || 0) < LOCK_MS;
-  const lockMsg = (L) => (L && L.u !== LIVE.uid && LIVE.on ? peerName(L.u) : "Another tab") + " is adding, moving or deleting shots right now. Try again in a moment.";
-  function setLock(){   // resolves with whoever else holds it, or null once it's ours
-    let held = null;
-    return S.boardRef.child("lock").transaction((cur) => {
-      held = lockLive(cur) ? cur : null;
-      return held ? undefined : { id: LOCK_ID, u: LIVE.uid || "", at: window.firebase.database.ServerValue.TIMESTAMP };
-    }, undefined, false).then((t) => (t.committed ? null : held || t.snapshot.val() || {}));
-  }
-  // Keeps the lock only if it's still ours. Never takes it again: once it has run out, someone else may have changed the rows.
-  async function renewLock(){
-    const at = Date.now();
-    const t = await S.boardRef.child("lock").transaction((cur) => (cur === null ? null : cur.id !== LOCK_ID ? undefined : { id: LOCK_ID, u: LIVE.uid || "", at: window.firebase.database.ServerValue.TIMESTAMP }), undefined, false);
-    if(t.committed && t.snapshot.val()) __lockAt = at; else __lockLost = true;
-  }
-  // Called before anything that depends on the row numbers. A laptop that slept, or a phone that switched apps, can wake up
-  // here long after the lock ran out, with someone else having finished the job.
-  async function stillOurs(){
-    if(!S.boardRef || !__opBusy) return;
-    if(!__lockLost && Date.now() - __lockAt > LOCK_MS / 3) await inTime(renewLock(), 15000, "The shared board isn't answering, so this was stopped. Check the board and try again.");
-    if(__lockLost) throw Object.assign(new Error("This device was away for too long, so the change was stopped. Check the board and try again."), { lost: true });
-  }
-  const dropLock = () => S.boardRef.child("lock").transaction((cur) => (cur && cur.id !== LOCK_ID ? undefined : null), undefined, false).catch(() => {});
-  // Someone else is changing the shots, or has just finished and this board hasn't caught up: a shot opened now could be the wrong one
-  const boardMoving = () => lockLive(LIVE.lock) || LIVE.behind;
-  function mustWait(){
-    if(!boardMoving()) return false;
-    notify(lockLive(LIVE.lock) ? lockMsg(LIVE.lock) : "Catching up with the Shot List. Try again in a moment.", true);
-    return true;
-  }
-  function onLock(L){
-    LIVE.lock = L; LIVE.lockSeq = (LIVE.lockSeq || 0) + 1;
-    if(lockLive(L)){ LIVE.behind = true; return; }
-    if(LIVE.behind) catchUp();
-  }
-  async function catchUp(){ for(let i = 0; i < 40 && LIVE.behind && !lockLive(LIVE.lock); i++){ await refreshShotlist(true); if(LIVE.behind) await later(500); } }
-
-  async function structural(msg, fn, quiet){
-    if(__opBusy || __sbHeld) return false;
-    __opBusy = true; __opGen++;
-    sbHold(true, msg);
-    const scenesNow = () => S.scenes.map((x) => x.n + " " + sceneKeyOf(x.n)).join("|"), scenes = scenesNow();
-    let ok = false, mine = false, beat = 0, unsure = false, lost = false;
-    __lockLost = false;
-    try{
-      if(S.boardRef){
-        const at = Date.now(), asked = setLock();
-        const held = await inTime(asked, 15000, "The shared board isn't answering, so nothing was changed. Check your connection.").catch((err) => { asked.then((h) => { if(!h) dropLock(); }).catch(() => {}); throw err; });
-        if(held) throw new Error(lockMsg(held));
-        mine = true; __lockAt = at;
-        beat = setInterval(() => { renewLock().catch(() => {}); }, 15000);
-      }
-      await sent(settled(msg));
-      await sent((async () => { const sl = await readList(); await settleRemovals(sl); })());
-      if(!quiet && scenesNow() !== scenes) throw new Error("The scenes changed a moment ago, so nothing was done. Check the board and try again.");
-      await sent(fn());
-      ok = true;
-    }catch(err){ unsure = !!(err && err.unsure); lost = !!(err && err.lost); if(!quiet) notify(String((err && err.message) || err), true, 9000); }
-    clearInterval(beat);
-    __opBusy = false; __opGen++;
-    sbHold(false);
-    setStatus("");
-    renderLeftRailScenes(); renderOverview();
-    livePing();
-    if(mine && !unsure) dropLock();   // Google may still be making the change: then the lock is left to run out
-    if(lost){ LIVE.behind = true; catchUp(); }
-    return ok;
-  }
-  async function settled(msg){
-    flushText();
-    const busy = () => Object.keys(__pendingEdits).some((k) => __pendingEdits[k].hold) || Object.keys(__blkSaveT).length || __inkOut;
-    for(let i = 0; busy(); i++){
-      if(i === 4) sbHold(true, "Finishing earlier changes first…");
-      if(i > 100) throw new Error("Some earlier changes haven't saved yet, so nothing was changed. Check your connection and try again.");
-      await later(200);
-    }
-    sbHold(true, msg);
-  }
-  async function readList(){
-    const sl = await apiGet("shotlistdata", { fileId: S.fileId });
-    if(!goodList(sl)) throw new Error((sl && sl.error) || "Couldn't read the Shot List.");
-    return sl;
-  }
-  // Someone drawing on a shot whose key is about to change would draw on the wrong one
-  function nobodyIn(n){
-    const cols = LIVE.on ? peerCols() : {}, who = LIVE.on ? peersAlive().find((k) => (S.shotsByScene[n] || []).some((x) => x.key === LIVE.pres[k].s)) : "";
-    if(who) throw new Error(peerName(who, cols) + " has a shot open in this scene. Try again once they're back on the board.");
-  }
-  // The list was read a moment ago (structural): the shot must still be the one on the card. count: how many shots its
-  // scene had when it was picked, which tells two blank shots apart.
-  const countIn = (sh) => (S.shotsByScene[sh.scene] || []).length;
-  function freshShot(sh, count){
-    const now = S.shots.find((x) => x.key === sh.key);
-    if(!now || KEYS.sig(now) !== KEYS.sig(sh) || countIn(now) !== count) throw new Error("The Shot List changed a moment ago, so nothing was done. Check the board and try again.");
-    return now;
-  }
-  // Sends a change and returns the Shot List once it shows. A reply that never came, or an older copy of the list, is
-  // checked by reading again. Returns null if the change can't be seen.
-  async function listAfter(action, body, shows, fail){
-    await stillOurs();
-    const res = await apiPost(action, Object.assign({ fileId: S.fileId }, body));
-    const unsure = !res || res.network || res.transient;
-    if(!unsure && res.ok === false) throw new Error(res.error || fail);
-    if(goodList(res) && shows(res)) return res;
-    for(let i = 0; i < 3; i++){
-      if(i) await later(1500);
-      const sl = await apiGet("shotlistdata", { fileId: S.fileId });
-      if(goodList(sl) && shows(sl)) return sl;
-    }
-    if(unsure) throw Object.assign(new Error("Google didn't answer, so it isn't certain the change was made. Reload the board to check."), { unsure: true });
-    return null;
-  }
-
-  /* Panels as they're stored */
-  function panelToRaw(p){
-    if(!p) return null;
-    const strokes = {};
-    Object.keys(p.strokes || {}).forEach((sk) => { const c = Object.assign({}, p.strokes[sk]); delete c._k; strokes[sk] = c; });
-    const raw = {}, blk = blockingBlob(p.blocking);
-    if(Object.keys(strokes).length) raw.strokes = strokes;
-    if(p.ref) raw.ref = p.ref;
-    if(blk) raw.blocking = blk;
-    if(p.name) raw.name = p.name;
-    if(p.meta) raw.meta = p.meta;
-    return Object.keys(raw).length ? raw : null;
-  }
-  async function rawPanel(key){
-    if(!S.boardRef) return JSON.parse(JSON.stringify(panelToRaw(S.panelsCache[fbKey(key)])));
-    const sn = await inTime(S.boardRef.child("panels/" + fbKey(key)).once("value"), 15000, "The shared board isn't answering, so nothing was changed. Check your connection.");
-    return sn.val();
-  }
-  // up: { "panels/<key>": stored panel or null, "order/<scene>": [...] }. Everything lands together or not at all.
-  // Deleted shots have a key of their own, so keeping or dropping one is safe at any time. The rest needs the lock.
-  async function writeBoard(up){
-    if(Object.keys(up).some((path) => !path.startsWith("panels/bin_"))) await stillOurs();
-    Object.keys(up).forEach((path) => {
-      const [kind, k] = path.split("/"), v = up[path];
-      if(kind === "order"){ S.order[k] = v || []; return; }
-      if(v) S.panelsCache[k] = normalizePanels({ x: JSON.parse(JSON.stringify(v)) }, S.ratio).x; else delete S.panelsCache[k];
-      delete LIVE.blkSeen[k]; delete S.redo[k]; delete __hist[k]; delete __histRedo[k];
-      if(S.lastClear && fbKey(S.lastClear.key) === k) S.lastClear = null;
-    });
-    applyNames();
-    if(!Object.keys(up).length) return;
-    if(!S.boardRef){ saveLocalBoardNow(); return; }
-    await sent(S.boardRef.update(up));
-  }
-  const newBin = () => "bin_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  function binMeta(sh, st, more){
-    const sc = sceneN(sh.scene) || {}, f = {};
-    KEYS.FIELDS.forEach((x) => { f[x] = sh[x] || ""; });
-    return JSON.stringify(Object.assign({ st, at: Date.now(), key: sh.key, shot: sh.shot || "", sceneKey: KEYS.sceneKey(sh.key), scene: sceneTitle(sc) + (sc.set ? " · " + sc.set : ""), f }, more || {}));
-  }
-  const metaOf = (p) => { try{ return (p && p.meta && JSON.parse(p.meta)) || null; }catch(_e){ return null; } };
-  // A new shot starts blank: anything already stored under its key belongs to a shot that's gone
-  async function setOldAside(key, up){
-    const old = await rawPanel(key); if(!old) return;
-    const sh = S.shots.find((x) => x.key === key) || { key, scene: 0, shot: "" };
-    up["panels/" + newBin()] = Object.assign({}, old, { meta: binMeta(Object.assign({}, sh, { desc: "", shot: "Old drawing" }), "done", { old: true }) });
-    up["panels/" + fbKey(key)] = null;
-  }
-
-  // Takes a shot out of the Shot List and brings the drawings below it up. keep: put it in Deleted shots.
-  async function takeOut(sh, keep){
-    const n = sh.scene, sk = KEYS.sceneKey(sh.key), rows = (S.shotsByScene[n] || []).slice(), before = rows.map(KEYS.row);
-    const order = orderedShotsForScene(n).map((x) => x.key), pos = order.indexOf(sh.key), bin = newBin(), raw = await rawPanel(sh.key);
-    // The copy goes in first: if it can't be kept, nothing is deleted. "pending" also lets any device finish the job
-    // if this one stops half way (finishRemovals).
-    await inTime(writeBoard({ ["panels/" + bin]: Object.assign({}, raw || {}, { meta: binMeta(sh, "pending", { before, order, pos, keep: !!keep }) }) }), 20000, "Couldn't keep a copy of the drawing (no answer from the shared board), so nothing was deleted.")
-      .catch((err) => { writeBoard({ ["panels/" + bin]: null }).catch(() => {}); throw err; });
-    const undoBin = () => writeBoard({ ["panels/" + bin]: null }).catch(() => {});
-    if(before.length === 1){   // a scene always has one shot in the Sheet, so its only shot is emptied instead
-      try{ await fillIn(sh.key, Object.assign({}, blankFields(sceneN(n)))); }
-      catch(err){   // if its details can't be put back either, the copy stays in Deleted shots
-        if(await putBack(sh)) undoBin(); else await writeBoard({ ["panels/" + bin]: Object.assign({}, raw || {}, { meta: binMeta(sh, "done", { pos }) }) }).catch(() => {});
-        throw err;
-      }
-      const up = { ["panels/" + fbKey(sh.key)]: null }; up["panels/" + bin] = keep ? Object.assign({}, raw || {}, { meta: binMeta(sh, "done", { pos }) }) : null;
-      await writeBoard(up);
-      return bin;
-    }
-    let sl = null;
-    try{ sl = await listAfter("sb_removeshot", { shotKey: sh.key }, (x) => { const r = KEYS.removed(before, inScene(x, sk).map(KEYS.row), sh.key); return !!r && !r.none; }, "Couldn't delete that shot."); }
-    catch(err){ if(!err.unsure) undoBin(); throw err; }
-    if(!sl){ await stillOurs(); undoBin(); throw new Error("The Shot List didn't change, so the shot is still there. Try again."); }
-    await followRemoval(bin, { key: sh.key, before, order, keep: !!keep, sk }, sl);
-    return bin;
-  }
-  async function followRemoval(bin, m, sl){
-    const r = KEYS.removed(m.before, inScene(sl, m.sk).map(KEYS.row), m.key); if(!r || r.none) return false;
-    const up = {}, to = {};
-    for(const k of Object.keys(r.moves)){ up["panels/" + fbKey(k)] = await rawPanel(r.moves[k]); to[r.moves[k]] = k; }
-    for(const k of r.lost){ const raw = await rawPanel(k), sh = S.shots.find((x) => x.key === k); if(raw && sh) up["panels/" + newBin()] = Object.assign({}, raw, { meta: binMeta(sh, "done") }); }
-    r.clear.forEach((k) => { up["panels/" + fbKey(k)] = null; });
-    const left = await rawPanel(bin), meta = metaOf(left);
-    if(!meta || meta.st !== "pending"){ applyShotlistData(await readList()); return true; }   // another device has already finished it: moving the drawings again would lose one
-    meta.st = "done"; delete meta.before; delete meta.order;
-    up["panels/" + bin] = m.keep ? Object.assign({}, left, { meta: JSON.stringify(meta) }) : null;
-    const gone = [m.key].concat(r.lost);
-    up["order/" + fbKey(m.sk)] = m.order.filter((k) => !gone.includes(k)).map((k) => to[k] || k);
-    await stillOurs();
-    applyShotlistData(sl);
-    await inTime(writeBoard(up), 20000, "The shared board isn't answering. The shot is deleted, and the drawings will be lined up once it does.").catch((err) => { err.unsure = !err.lost; throw err; });
-    return true;
-  }
-  // A deletion that stopped half way (the tab closed, or the reply never came): the Shot List says whether the shot went,
-  // so the drawings can still be lined up. Runs before every change, while this board holds the lock, so nobody is still at it.
-  async function settleRemovals(sl){
-    applyShotlistData(sl);
-    for(const bin of Object.keys(S.panelsCache)){
-      const m = metaOf(S.panelsCache[bin]);
-      if(!m || m.st !== "pending" || !Array.isArray(m.before)) continue;
-      const sk = KEYS.sceneKey(m.key), r = KEYS.removed(m.before, inScene(sl, sk).map(KEYS.row), m.key), old = Date.now() + LIVE.offset - m.at > 120000;
-      if(r && !r.none){ await followRemoval(bin, Object.assign({}, m, { sk }), sl); continue; }
-      if(!old) throw new Error("An earlier deletion is still finishing, so nothing was changed. Try again in two minutes.");
-      if(r) await writeBoard({ ["panels/" + bin]: null });   // it was never deleted
-      else{ const raw = await rawPanel(bin); if(raw) await writeBoard({ ["panels/" + bin]: Object.assign({}, raw, { meta: JSON.stringify(Object.assign({}, m, { st: "done", before: null, order: null })) }) }); }   // can't be told: kept in Deleted shots
-    }
-  }
-  async function finishRemovals(){
-    if(Object.keys(S.panelsCache).some((k) => { const m = metaOf(S.panelsCache[k]); return m && m.st === "pending" && Date.now() + LIVE.offset - m.at > 120000; })) await structural("Lining up the drawings…", async () => {}, true);
-  }
-
-  function blankFields(sc){ const f = {}; KEYS.FIELDS.forEach((x) => { f[x] = ""; }); f.status = "Planned"; f.cast = (sc && sc.cast) || ""; return f; }
-  // Writes a shot's details, skipping what's already there
-  async function fillIn(key, f){
-    for(const x of KEYS.FIELDS){
-      const sh = S.shots.find((y) => y.key === key); if(!sh || !(x in f) || (sh[x] || "") === (f[x] || "")) continue;
-      let res = null;
-      for(let i = 0; i < 3; i++){
-        if(i) await later(1500 * i);
-        await stillOurs();
-        res = await apiPost("sb_editshot", { fileId: S.fileId, shotKey: key, field: x, value: f[x] || "" });
-        if(!res || !(res.network || res.transient)) break;
-      }
-      if(!res || res.ok === false) throw new Error("The Shot List didn't take the shot's details: " + ((res && res.error) || "no answer") + " Nothing was lost.");
-      sh[x] = f[x] || "";
-    }
-  }
-  const putBack = (sh) => { const f = {}; KEYS.FIELDS.forEach((x) => { f[x] = sh[x] || ""; }); return fillIn(sh.key, f).then(() => true, () => false); };
-  // A new shot at the end of a scene, with the given details and drawing (or blank), checked in the Sheet before it counts.
-  // place: { key, side } to slot it beside another shot, or null for the end. Returns its key.
-  async function putIn(n, f, raw, place){
-    const sk = sceneKeyOf(n), rows = S.shotsByScene[n] || [], order = orderedShotsForScene(n).map((x) => x.key);
-    if(!sk) throw new Error("Couldn't find that scene in the Shot List.");
-    if(rows.length >= 26) throw new Error("A scene can have 26 shots at most.");
-    const before = rows.map(KEYS.row), grew = (x) => !!KEYS.added(before, inScene(x, sk).map(KEYS.row));
-    let sl = null;
-    // (A scene given fewer blank rows in the Sheet can swallow the first few: each ask raises its count by one)
-    for(let i = 0; i < 6 && !sl; i++) sl = await listAfter("sb_addshot", { sceneKey: sk }, grew, "Couldn't add a shot to that scene.");
-    if(!sl) throw new Error("The Shot List didn't add a shot to that scene.");
-    const key = KEYS.added(before, inScene(sl, sk).map(KEYS.row)), up = {};
-    applyShotlistData(sl);
-    await setOldAside(key, up);
-    try{
-      if(f){
-        await fillIn(key, f);
-        const now = await readList(), got = now.shots.find((x) => x.key === key), bad = KEYS.FIELDS.find((x) => x in f && KEYS.tidy(got && got[x]) !== KEYS.tidy(f[x]));
-        if(bad) throw new Error("The Shot List didn't keep the shot's details exactly (" + bad + "), so it was left where it was.");
-        applyShotlistData(now);
-      }
-      if(raw) up["panels/" + fbKey(key)] = raw;
-      let at = place && place.key ? order.indexOf(place.key) : -1;
-      at = at < 0 ? order.length : at + (place.side === "after" ? 1 : 0);
-      order.splice(at, 0, key);
-      up["order/" + fbKey(sk)] = order;
-      await inTime(writeBoard(up), 20000, "The shared board isn't answering, so the drawing couldn't be copied.");
-    }catch(err){
-      const sh = S.shots.find((x) => x.key === key);
-      if(sh) await takeOut(sh, false).catch(() => {});   // it's the last row, so no other shot is touched
-      throw err;
-    }
-    return key;
-  }
-
-  const detailsOf = (sh) => { const f = {}; KEYS.FIELDS.forEach((x) => { f[x] = sh[x] || ""; }); return f; };
-  async function moveShot(sh, n, place, count){
-    if(sh.scene === n){ if(mustWait()) return; moveShotTo(n, sh.key, place && place.key, place && place.key ? place.side : "end"); return; }
-    let key = "", est = 0; const had = count || countIn(sh);
-    const ok = await structural("Moving Shot " + sh.shot + "…", async () => {
-      nobodyIn(sh.scene);
-      const now = freshShot(sh, had); est = Number(now.est) || 0;
-      const raw = await rawPanel(sh.key);
-      key = await putIn(n, detailsOf(now), raw, place);
-      const src = S.shots.find((x) => x.key === sh.key);
-      try{ await takeOut(src, false); }
-      catch(err){ throw new Error("Shot " + sh.shot + " was copied to " + sceneTitle(sceneN(n)) + ", but the original couldn't be taken out: " + err.message + " Nothing was lost."); }
-    });
-    if(!ok) return;
-    const got = S.shots.find((x) => x.key === key);
-    S.curScene = n; scrollToScene(n);
-    notify("Moved to " + sceneTitle(sceneN(n)) + (got ? " as Shot " + got.shot : "") + "." + (est ? " Its typed " + est + " min stays behind: type it again in the Sheet." : ""), false, est ? 9000 : 4000);
-  }
-  function dropShot(n, key, side){
-    const sh = __dragShot && S.shots.find((x) => x.key === __dragShot.key); __dragShot = null;
-    if(sh) moveShot(sh, n, key ? { key, side } : null);
-  }
-  function openMoveModal(sh){
-    if(!sh) return;
-    const had = countIn(sh), shade = document.createElement("div"); shade.className = "modalShade";
-    shade.innerHTML = `<div class="modalBox" role="dialog" aria-label="Move shot"><h3>Move Shot ${escapeHtml(sh.shot)}</h3>
-      <div class="hint">Its drawing, 3D blocking and details go with it.</div>
-      <label for="mvScene">Scene</label><select id="mvScene">${S.scenes.map((sc) => `<option value="${sc.n}"${sc.n === sh.scene ? " selected" : ""}>${escapeHtml(sceneTitle(sc) + (sc.set ? " · " + sc.set : ""))}</option>`).join("")}</select>
-      <label for="mvPlace">Place</label><select id="mvPlace"></select>
-      <div class="modalBtns"><button class="btn" type="button" data-c="no">Cancel</button><button class="btn primary" type="button" data-c="go">Move</button></div></div>`;
-    document.body.appendChild(shade);
-    const sc = shade.querySelector("#mvScene"), pl = shade.querySelector("#mvPlace"), close = () => shade.remove();
-    const fill = () => { const list = orderedShotsForScene(Number(sc.value)).filter((x) => x.key !== sh.key);
-      pl.innerHTML = (list.length ? `<option value="">First, before Shot ${escapeHtml(list[0].shot)}</option>` : "") + list.map((x, i) => `<option value="${escapeHtml(x.key)}">${i === list.length - 1 ? "Last, after" : "After"} Shot ${escapeHtml(x.shot)}</option>`).join("") || `<option value="">First</option>`;
-      pl.selectedIndex = pl.options.length - 1; };
-    fill(); sc.onchange = fill;
-    shade.onclick = (e) => { if(e.target === shade) close(); };
-    shade.addEventListener("keydown", (e) => { if(e.key === "Escape") close(); });
-    shade.querySelector('[data-c="no"]').onclick = close;
-    shade.querySelector('[data-c="go"]').onclick = () => {
-      const n = Number(sc.value), first = orderedShotsForScene(n).find((x) => x.key !== sh.key);
-      const place = pl.value ? { key: pl.value, side: "after" } : first ? { key: first.key, side: "before" } : null;
-      close(); if(S.view === "focus") goToOverview(sh.scene); moveShot(sh, n, place, had);
-    };
-    sc.focus();
-  }
-
-  async function addShotToScene(n){
-    if(await structural("Adding a shot…", () => putIn(n, null, null, null))){ scrollToScene(n); notify("Shot added"); }
-  }
-  async function duplicateShot(sh){
-    let key = ""; const had = countIn(sh);
-    if(!(await structural("Duplicating Shot " + sh.shot + "…", async () => {
-      const now = freshShot(sh, had), raw = await rawPanel(sh.key);
-      if(raw) delete raw.name;   // two shots with one typed name would be a muddle
-      key = await putIn(sh.scene, detailsOf(now), raw, { key: sh.key, side: "after" });
-    }))) return;
-    const got = S.shots.find((x) => x.key === key);
-    notify("Shot " + sh.shot + " duplicated" + (got ? " as Shot " + got.shot : ""));
-  }
-  async function removeShot(sh){
-    const had = countIn(sh), only = had === 1;
-    if(!(await window.CampUI.confirm(`Delete Shot ${sh.shot}?\n\n${only ? "It's the scene's only shot, so it will be emptied, ready for a new one. " : ""}Its drawing and details are kept under Deleted shots, so you can put it back.`, "Delete", true))) return;
-    let bin = "";
-    if(!(await structural("Deleting Shot " + sh.shot + "…", async () => { nobodyIn(sh.scene); bin = await takeOut(freshShot(sh, had), true); }))) return;
-    notify("Shot " + sh.shot + " deleted", false, 12000, { label: "Undo", go: () => restoreShot(bin) });
-  }
-
-  /* Deleted shots */
-  function binList(){
-    return Object.keys(S.panelsCache).filter((k) => /^bin_/.test(k)).map((k) => ({ k, m: metaOf(S.panelsCache[k]) })).filter((x) => x.m && (x.m.st === "done" || Date.now() + LIVE.offset - x.m.at > 120000)).sort((a, b) => b.m.at - a.m.at);
-  }
-  function syncBinBtn(){
-    const rail = document.getElementById("leftRail"), n = binList().length; let b = document.getElementById("binBtn");
-    if(!rail || !n || S.view === "focus"){ if(b) b.remove(); return; }
-    if(!b){ b = document.createElement("button"); b.type = "button"; b.id = "binBtn"; b.onclick = openBin; rail.appendChild(b); }
-    b.textContent = "Deleted shots (" + n + ")";
-  }
-  function openBin(){
-    const shade = document.createElement("div"); shade.className = "modalShade";
-    shade.innerHTML = `<div class="modalBox" role="dialog" aria-label="Deleted shots"><h3>Deleted shots</h3><div class="hint">Put one back and it returns to its place in the scene.</div><div class="binList"></div>
-      <div class="modalBtns"><button class="btn" type="button" data-c="no">Close</button></div></div>`;
-    document.body.appendChild(shade);
-    const list = shade.querySelector(".binList"), close = () => shade.remove();
-    binList().forEach(({ k, m }) => {
-      const r = document.createElement("div"); r.className = "binRow";
-      const what = [m.f && m.f.size, m.f && m.f.desc].filter(Boolean).join(" · ") || (m.old ? "Found under a new shot" : "No details");
-      r.innerHTML = `<canvas width="288" height="${Math.round(288 / S.ratio)}"></canvas><div class="t">${escapeHtml(m.old ? m.shot : "Shot " + m.shot)}<small>${escapeHtml(m.scene || "")}</small><small>${escapeHtml(what)}</small></div><button class="btn" type="button">Put back</button>`;
-      list.appendChild(r); renderComposite(k, r.querySelector("canvas"));
-      r.querySelector("button").onclick = () => { close(); restoreShot(k); };
-    });
-    shade.onclick = (e) => { if(e.target === shade) close(); };
-    shade.addEventListener("keydown", (e) => { if(e.key === "Escape") close(); });
-    shade.querySelector('[data-c="no"]').onclick = close;
-    shade.querySelector('[data-c="no"]').focus();
-  }
-  async function restoreShot(bin){
-    const m = metaOf(S.panelsCache[bin]); if(!m) return;
-    const home = S.scenes.find((x) => sceneKeyOf(x.n) === m.sceneKey), sc = home || sceneN(S.curScene) || S.scenes[0]; if(!sc) return;
-    let key = "";
-    const ok = await structural("Putting the shot back…", async () => {
-      const raw = await rawPanel(bin); if(!raw) throw new Error("Someone else has already put that shot back.");
-      delete raw.meta;
-      const f = Object.assign({}, m.f || {}); if(m.old) Object.keys(f).forEach((x) => { delete f[x]; });
-      const row = home && m.pos >= 0 ? orderedShotsForScene(sc.n) : [], next = row[m.pos];   // back where it was, or the end if the scene is shorter now
-      key = await putIn(sc.n, f, Object.keys(raw).length ? raw : null, next ? { key: next.key, side: "before" } : null);
-      await writeBoard({ ["panels/" + bin]: null });
-    });
-    if(!ok) return;
-    const got = S.shots.find((x) => x.key === key);
-    scrollToScene(sc.n); notify("Put back in " + sceneTitle(sc) + (got ? " as Shot " + got.shot : "") + (home ? "" : " (its own scene is gone)"), false, 5000);
-  }
-  // A scene cut from the script takes its shots out of the Sheet with it. This keeps a copy of what they said and looked like.
-  async function keepLostScenes(was, now){
-    const have = new Set(now.map((x) => KEYS.sceneKey(x.key))), up = {};
-    for(const sh of was){
-      const k = "bin_gone_" + fbKey(sh.key);
-      if(have.has(KEYS.sceneKey(sh.key)) || S.panelsCache[k]) continue;
-      const raw = panelToRaw(S.panelsCache[fbKey(sh.key)]);
-      if(!raw && KEYS.sig(sh) === KEYS.sig({})) continue;
-      if(raw && raw.strokes) Object.values(raw.strokes).forEach((st) => { if(typeof st.pts !== "string") st.pts = JSON.stringify(st.pts || []); });
-      up["panels/" + k] = Object.assign({}, raw || {}, { meta: binMeta(sh, "done", { gone: true }) });
-    }
-    const n = Object.keys(up).length; if(!n) return;
-    try{ await writeBoard(up); notify(n + " shot" + (n === 1 ? "" : "s") + " left the Shot List with a cut scene. A copy is under Deleted shots.", false, 9000); syncBinBtn(); }catch(_e){}
   }
 
   async function removeScene(sc){
-    if(!(await window.CampUI.confirm(`Remove "${sceneTitle(sc)}" from the Shot List Sheet?\n\nIts shots and drawings are kept under Deleted shots.`, "Remove", true))) return;
-    if(!(await structural("Removing the scene…", async () => {
-      nobodyIn(sc.n);
-      const shots = (S.shotsByScene[sc.n] || []).slice();
-      const sk = sceneKeyOf(sc.n), up = {}, off = {}, clear = { ["order/" + fbKey(sk)]: null };
-      for(const sh of shots){
-        const raw = await rawPanel(sh.key); clear["panels/" + fbKey(sh.key)] = null;
-        if(!raw && KEYS.sig(sh) === KEYS.sig({})) continue;
-        const b = "panels/" + newBin(); up[b] = Object.assign({}, raw || {}, { meta: binMeta(sh, "done") }); off[b] = null;
-      }
-      await inTime(writeBoard(up), 20000, "Couldn't keep a copy of the drawings, so nothing was removed.");
-      let sl = null;
-      try{ sl = await listAfter("sb_removescene", { sceneId: sk }, (x) => !inScene(x, sk).length, "Couldn't remove that scene."); }
-      catch(err){ if(!err.unsure) writeBoard(off).catch(() => {}); throw err; }
-      if(!sl){ await stillOurs(); writeBoard(off).catch(() => {}); throw new Error("The scene is still in the Shot List. Try again."); }
-      applyShotlistData(sl); await writeBoard(clear);
-      if(!S.scenes.some((x) => x.n === S.curScene)) S.curScene = S.scenes.length ? S.scenes[0].n : null;
-    }))) return;
-    notify("Scene removed");
+    const hasInk = sceneHasInk(sc.n);
+    if(!(await window.CampUI.confirm(`Remove "${sceneTitle(sc)}" from the Shot List Sheet?${hasInk ? "\n\nIt has sketches on it that will be lost." : ""}`, "Remove", true))) return;
+    const sceneId = sceneKeyOf(sc.n);
+    setStatus("Removing scene…");
+    apiPost("sb_removescene", { fileId: S.fileId, sceneId }).then((res) => {
+      setStatus("");
+      if(!res || res.ok === false){ notify((res && res.error) || "Couldn't remove that scene.", true); return; }
+      notify("Scene removed");
+      applyShotlistData(res); livePing();
+      if(S.curScene === sc.n) S.curScene = S.scenes.length ? S.scenes[0].n : null;
+      renderLeftRailScenes(); renderOverview();
+    });
   }
 
-  // Shot names typed on the board. The Shot List numbers its rows itself and has nowhere to keep a name, so it's stored with
-  // the drawing and shown here; sh.no is the Shot List's own number.
-  function applyNames(){ S.shots.forEach((sh) => { const p = S.panelsCache[fbKey(sh.key)]; if(sh.no === undefined) sh.no = sh.shot || ""; sh.shot = (p && p.name) || sh.no; }); }
+  function addShotToScene(sceneN){
+    const sceneKey = sceneKeyOf(sceneN);
+    if(!sceneKey) return;
+    setStatus("Adding shot…");
+    apiPost("sb_addshot", { fileId: S.fileId, sceneKey }).then((res) => {
+      setStatus("");
+      if(!res || res.ok === false){ notify((res && res.error) || "Couldn't add that shot.", true); return; }
+      applyShotlistData(res); livePing();
+      renderLeftRailScenes(); renderOverview();
+      scrollToScene(sceneN);
+      notify("Shot added");
+    });
+  }
+
+  async function removeShot(sh){
+    if(!(await window.CampUI.confirm(`Delete Shot ${sh.shot}?\n\nThis can't be undone.`, "Delete", true))) return;
+    setStatus("Deleting shot…");
+    apiPost("sb_removeshot", { fileId: S.fileId, shotKey: sh.key }).then((res) => {
+      setStatus("");
+      if(!res || res.ok === false){ notify((res && res.error) || "Couldn't delete that shot.", true); return; }
+      notify("Shot " + sh.shot + " deleted");
+      applyShotlistData(res); livePing();
+      renderLeftRailScenes(); renderOverview();
+    });
+  }
+
+  async function duplicateShot(sh){
+    setStatus("Duplicating shot…");
+    try{
+      const res = await apiPost("sb_duplicateshot", { fileId: S.fileId, shotKey: sh.key });
+      if(!res || res.ok === false) throw new Error((res && res.error) || "Couldn't duplicate that shot.");
+      applyShotlistData(res); livePing();
+      if(res.newShotKey){
+        duplicatePanelData(sh.key, res.newShotKey);
+        // Slot the copy straight after the original, then rename the scene's shots to match.
+        const shots = orderedShotsForScene(sh.scene).filter((x) => x.key !== res.newShotKey);
+        const copy = S.shots.find((x) => x.key === res.newShotKey);
+        const at = shots.findIndex((x) => x.key === sh.key);
+        if(copy && at >= 0){ shots.splice(at + 1, 0, copy); saveSceneOrder(sh.scene, shots); relabelScene(sh.scene, shots); }
+      }
+      renderLeftRailScenes(); renderOverview();
+      setStatus("Shot duplicated");
+    }catch(err){
+      setStatus("");
+      notify(String(err.message || err), true);
+    }
+  }
+  // Copies a shot's sketch (every layer's strokes, plus its reference photo) onto a brand-new
+  // shot the Sheet just created — the metadata fields were already copied server-side, but the
+  // drawing itself lives in Firebase, not the Sheet, so that half has to happen here.
+  function duplicatePanelData(srcKey, newKey){
+    const src = panelData(srcKey);
+    const dst = panelData(newKey);
+    dst.layerVis = Object.assign({ sketch:true, line:true, shading:true, ref:true }, src.layerVis || {});
+    dst.ref = src.ref ? Object.assign({}, src.ref) : null;
+    Object.keys(src.strokes || {}).forEach((k) => {
+      const s = src.strokes[k];
+      const localId = "l" + Date.now() + Math.random().toString(36).slice(2, 7);
+      const copy = Object.assign({}, s, { pts: (s.pts || []).map((p) => p.slice()), _k: localId });
+      dst.strokes[localId] = copy;
+      if(S.boardRef){
+        const ref = S.boardRef.child("panels/" + fbKey(newKey) + "/strokes").push();
+        const payload = Object.assign({}, copy, { pts: JSON.stringify(copy.pts) });
+        delete payload._k;
+        ref.set(payload).then(() => {
+          delete dst.strokes[localId]; dst.strokes[ref.key] = Object.assign({}, copy, { _k: ref.key });
+        }).catch(() => {});
+      }
+    });
+    if(S.boardRef && dst.ref) S.boardRef.child("panels/" + fbKey(newKey) + "/ref").set(dst.ref).catch(() => {});
+    const blk = blockingBlob(src.blocking);
+    if(blk){
+      dst.blocking = JSON.parse(blk);
+      if(S.boardRef) S.boardRef.child("panels/" + fbKey(newKey) + "/blocking").set(blk).catch(() => {});
+    }
+    if(Object.keys(dst.strokes).length || dst.ref || blk) markHasContentOnce();
+    saveLocalBoard();
+  }
 
   // Refresh S.scenes/S.shots from a shotlistdata-shaped response (from sb_addscene/removescene/addshot)
   function applyShotlistData(sl){
     S.scenes = sl.scenes || [];
     S.shots = sl.shots || [];
-    S.shots.forEach((sh) => { KEYS.FIELDS.forEach((f) => { const pe = __pendingEdits[sh.key + "|" + f]; if(pe) sh[f] = pe.v; }); });   // still on their way to the Sheet
-    applyNames();
     S.shotsByScene = {};
     S.shots.forEach((sh) => { (S.shotsByScene[sh.scene] = S.shotsByScene[sh.scene] || []).push(sh); });
     if(!S.scenes.some((s) => s.n === S.curScene)) S.curScene = S.scenes.length ? S.scenes[0].n : null;
@@ -2592,7 +2210,7 @@ window.SB3D={
   }
   function blockingBlob(b){
     if(!b || !b.objs) return null;
-    return JSON.stringify({ v:1, on:!!b.on, fade:b.fade == null ? 0.85 : b.fade, tn:b.tn || "", objs:b.objs, figs:b.figs || [], cam:b.cam || null, opts:b.opts || {}, link: typeof b.link === "boolean" ? b.link : undefined });
+    return JSON.stringify({ v:1, on:!!b.on, fade:b.fade == null ? 0.85 : b.fade, tn:b.tn || "", objs:b.objs, figs:b.figs || [], cam:b.cam || null, opts:b.opts || {} });
   }
 
   /* ---------------- Panel data helpers ---------------- */
@@ -2613,8 +2231,6 @@ window.SB3D={
         strokes[sk] = stroke;
       });
       out[k] = { strokes, ref: src.ref || null, blocking: parseBlob(src.blocking), layerVis: { sketch:true, line:true, shading:true, ref:true } };
-      if(src.meta) out[k].meta = src.meta;
-      if(src.name) out[k].name = String(src.name);
     });
     return out;
   }
@@ -2673,9 +2289,9 @@ window.SB3D={
     const p = panelData(shotKey);
     const order = ["sketch","line","shading"];
     const hidden = opts.hiddenLayers || {};
-    const strokes = Object.values(p.strokes || {}).sort((a, b) => KEYS.strokeOrder(String(a._k || ""), String(b._k || "")));
+    const strokes = Object.values(p.strokes || {}).sort((a, b) => String(a._k || "").localeCompare(String(b._k || "")));
     order.forEach((layerId) => {
-      if(hidden[layerId] || (opts.only && !opts.only.includes(layerId))) return;
+      if(hidden[layerId]) return;
       strokes.filter((s) => (s.layer || "line") === layerId).forEach((s) => drawStrokeOn(ctx, s, w, h));
     });
   }
@@ -2697,11 +2313,10 @@ window.SB3D={
   function saveSceneOrder(n, shots){
     const sceneKey = sceneKeyOf(n);
     S.order[fbKey(sceneKey)] = shots.map((sh) => sh.key);
-    if(S.boardRef) sent(S.boardRef.child("order/" + fbKey(sceneKey)).set(shots.map((sh) => sh.key))); else saveLocalBoard();
+    if(S.boardRef) S.boardRef.child("order/" + fbKey(sceneKey)).set(shots.map((sh) => sh.key)); else saveLocalBoard();
   }
 
   function renderOverview(){
-    if(__textT) flushText();
     unmountBlocking(); hideBrushCursor(); document.body.classList.remove("b3dOn", "b3dEdit");
     S.view = "overview";
     livePresence();
@@ -2828,21 +2443,19 @@ window.SB3D={
         <span class="shotLabel">Shot ${escapeHtml(sh.shot)}</span><span class="peerDots" data-shot-key="${escapeHtml(sh.key)}">${peerDotsHtml(sh.key)}</span>
         <span class="cardActions">
           <span class="cardMenu">
-            <button class="miniBtn movBtn" type="button" title="Move shot…" aria-label="Move shot">${moveIcon()}</button>
             <button class="miniBtn dupBtn" type="button" title="Duplicate shot" aria-label="Duplicate shot">${dupIcon()}</button>
             <button class="miniBtn delBtn" type="button" title="Delete shot" aria-label="Delete shot">${trashIcon()}</button>
           </span>
-          <span class="grip" title="Drag to reorder, or into another scene">${gripIcon()}</span>
+          <span class="grip" title="Drag to reorder">${gripIcon()}</span>
         </span>
       </div>
       <div class="sub">${bits}</div>`;
     card.appendChild(frame); card.appendChild(cap);
     cap.onclick = (e) => { if(!e.target.closest("button, .grip")) enterFocus(sh.key); };
-    cap.querySelector(".movBtn").onclick = (e) => { e.stopPropagation(); openMoveModal(sh); };
     cap.querySelector(".dupBtn").onclick = (e) => { e.stopPropagation(); duplicateShot(sh); };
     cap.querySelector(".delBtn").onclick = (e) => { e.stopPropagation(); removeShot(sh); };
 
-    // Drag to reorder, or into another scene — but not when the drag started from the
+    // Drag-to-reorder, within this same scene only — but not when the drag started from the
     // duplicate/delete buttons, which sit inside the same draggable card.
     card.addEventListener("dragstart", (e) => {
       if(e.target.closest(".cardMenu")){ e.preventDefault(); return; }
@@ -2855,7 +2468,7 @@ window.SB3D={
     // Drop on the left half of a card to slot in before it, the right half to slot in after it.
     const sideOf = (e) => { const r = card.getBoundingClientRect(); return (e.clientX - r.left) < r.width / 2 ? "before" : "after"; };
     card.addEventListener("dragover", (e) => {
-      if(!__dragShot || __dragShot.key === sh.key) return;
+      if(!__dragShot || __dragShot.sceneN !== sceneN || __dragShot.key === sh.key) return;
       e.preventDefault(); e.dataTransfer.dropEffect = "move";
       const side = sideOf(e);
       card.classList.toggle("dropBefore", side === "before"); card.classList.toggle("dropAfter", side === "after");
@@ -2863,14 +2476,13 @@ window.SB3D={
     card.addEventListener("dragleave", () => card.classList.remove("dropBefore", "dropAfter"));
     card.addEventListener("drop", (e) => {
       card.classList.remove("dropBefore", "dropAfter");
-      if(!__dragShot || __dragShot.key === sh.key) return;
+      if(!__dragShot || __dragShot.sceneN !== sceneN || __dragShot.key === sh.key) return;
       e.preventDefault();
-      dropShot(sceneN, sh.key, sideOf(e));
+      moveShotTo(sceneN, __dragShot.key, sh.key, sideOf(e));
     });
     return card;
   }
   function gripIcon(){ return `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg>`; }
-  function moveIcon(){ return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg>`; }
   function dupIcon(){ return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/></svg>`; }
   function trashIcon(){ return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-9 0 1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13" stroke-linecap="round" stroke-linejoin="round"/></svg>`; }
 
@@ -2886,9 +2498,9 @@ window.SB3D={
       <div class="cap" style="align-items:center;"><div class="top" style="justify-content:center;">Add shot</div></div>`;
     btn.onclick = () => addShotToScene(sceneN);
     // Dropping a dragged shot on "Add shot" moves it to the end of the scene.
-    btn.addEventListener("dragover", (e) => { if(__dragShot){ e.preventDefault(); btn.classList.add("dropAfter"); } });
+    btn.addEventListener("dragover", (e) => { if(__dragShot && __dragShot.sceneN === sceneN){ e.preventDefault(); btn.classList.add("dropAfter"); } });
     btn.addEventListener("dragleave", () => btn.classList.remove("dropAfter"));
-    btn.addEventListener("drop", (e) => { btn.classList.remove("dropAfter"); if(!__dragShot) return; e.preventDefault(); dropShot(sceneN, null, "end"); });
+    btn.addEventListener("drop", (e) => { btn.classList.remove("dropAfter"); if(!__dragShot || __dragShot.sceneN !== sceneN) return; e.preventDefault(); moveShotTo(sceneN, __dragShot.key, null, "end"); });
     return btn;
   }
 
@@ -2981,7 +2593,6 @@ window.SB3D={
   let DRAW = null; // active drawing session state
 
   function showFocus(shotKey, isRestore){
-    if(__textT) flushText();
     unmountBlocking();
     document.body.classList.toggle("drawOn", S.drawOn);
     S.view = "focus"; S.curShotKey = shotKey;
@@ -3044,8 +2655,7 @@ window.SB3D={
           <span class="txt"><b>3D blocking</b><small>${on ? "On — set, figures &amp; camera" : "Off — plain drawing"}</small></span>
           <span class="b3dSwitch${on ? " on" : ""}" aria-hidden="true"></span>
         </button>
-        ${on ? `<div class="b3dFade"><span>Strength</span><input type="range" min="15" max="100" value="${Math.round((b.fade == null ? 0.85 : b.fade) * 100)}" aria-label="3D blocking strength"></div>
-        <label class="b3dLink" title="On: moving the 3D camera rewrites Size, Angle and Lens, and changing those moves the camera. Off: each stays as you set it."><input type="checkbox" id="b3dLinkChk"${camLinked(shotKey) ? " checked" : ""}> Link camera to shot details</label>` : ""}
+        ${on ? `<div class="b3dFade"><span>Strength</span><input type="range" min="15" max="100" value="${Math.round((b.fade == null ? 0.85 : b.fade) * 100)}" aria-label="3D blocking strength"></div>` : ""}
       </div>
       <div class="rail-label">LAYERS</div><div id="layersList"></div>`;
     const list = document.getElementById("layersList");
@@ -3054,9 +2664,6 @@ window.SB3D={
     document.getElementById("b3dBig").onclick = () => toggleBlocking(shotKey);
     const fade = rail.querySelector(".b3dFade input");
     if(fade){ fade.oninput = (e) => { b.fade = Number(e.target.value) / 100; applyBlockingUi(); }; fade.onchange = () => saveBlocking(shotKey); }
-
-    const lk = document.getElementById("b3dLinkChk");
-    if(lk) lk.onchange = () => { b.link = lk.checked; saveBlocking(shotKey); if(lk.checked) reconcileWithSheet(shotKey); };
 
     const refRow = document.createElement("div");
     refRow.className = "layer-row";
@@ -3099,7 +2706,6 @@ window.SB3D={
   }
 
   function selectHtml(id, opts, cur){
-    if(cur && !opts.includes(cur)) opts = opts.concat([cur]);   // typed in the Sheet: show it (it looked blank here)
     return `<select id="${id}">${opts.map((o) => `<option value="${escapeHtml(o)}"${o === (cur || "") ? " selected" : ""}>${escapeHtml(o || "—")}</option>`).join("")}</select>`;
   }
 
@@ -3112,7 +2718,7 @@ window.SB3D={
       <div id="b3dWrap"></div>
       <div id="shotDetails">
         <div class="section-title">SHOT DETAILS</div>
-        <div class="shotNameRow"><span class="disp">Scene ${escapeHtml(String(sh.scene))} &middot; Shot</span><input id="fShot" type="text" value="${escapeHtml(sh.shot || "")}" maxlength="12" aria-label="Shot name" title="Rename this shot on the storyboard (the Shot List Sheet keeps its own number). Clear it to go back to the number."></div>
+        <div class="shotNameRow"><span class="disp">Scene ${escapeHtml(String(sh.scene))} &middot; Shot</span><input id="fShot" type="text" value="${escapeHtml(sh.shot || "")}" maxlength="12" aria-label="Shot name" title="Rename this shot (saved to the Shot List)"></div>
         <label>Frame</label><select id="fRatio">${RATIO_OPTS.map(([v, l]) => `<option value="${v}"${Math.abs(Number(v) - S.ratio) < 0.01 ? " selected" : ""}>${l}</option>`).join("")}</select>
         <div class="modalRow"><div><label>Size</label>${selectHtml("fSize", SHOT_SIZE_OPTS, sh.size)}</div><div><label>Angle</label>${selectHtml("fAngle", SHOT_ANGLE_OPTS, sh.angle)}</div></div>
         <div class="modalRow" style="margin-top:8px;"><div><label>Movement</label>${selectHtml("fMove", SHOT_MOVE_OPTS, sh.move)}</div><div><label>Lens</label>${selectHtml("fLens", SHOT_LENS_OPTS, sh.lens)}</div></div>
@@ -3120,13 +2726,11 @@ window.SB3D={
         <label>Cast / subject</label><div style="display:flex;gap:6px;"><input id="fCast" type="text" value="${escapeHtml(sh.cast || "")}" style="flex:1;min-width:0;"><select id="fCastPick" style="width:auto;flex:none;max-width:46%;" aria-label="Add a character"><option value="">+ Character</option>${castPickList(sh).map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("")}</select></div>
         <label>Description</label><textarea id="fDesc" rows="3" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:#f2f0ec;font:inherit;font-size:12.5px;box-sizing:border-box;resize:vertical;">${escapeHtml(sh.desc || "")}</textarea>
         <label>Notes</label><textarea id="fNotes" rows="2" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:#f2f0ec;font:inherit;font-size:12.5px;box-sizing:border-box;resize:vertical;">${escapeHtml(sh.notes || "")}</textarea>
-        <button class="btn" id="moveShotBtn" type="button" style="width:100%;margin-top:12px;">Move to another scene or place…</button>
         <div style="font-size:11px;color:var(--muted);margin-top:10px;line-height:1.5;">Saved straight to the Shot List Sheet &mdash; editing it there updates this too.</div>
       </div>
       `;
     if(keep3d && keep3d.childNodes.length){ const ph = document.getElementById("b3dWrap"); if(ph) ph.replaceWith(keep3d); }
     buildModeGroup();
-    document.getElementById("moveShotBtn").onclick = () => openMoveModal(S.shots.find((x) => x.key === S.curShotKey) || sh);
     const bind = (id, field, evt) => { document.getElementById(id)[evt || "onchange"] = (e) => saveShotField(sh, field, e.target.value); };
     bind("fSize", "size"); bind("fAngle", "angle"); bind("fMove", "move"); bind("fLens", "lens");
     document.getElementById("fShot").onchange = (e) => renameShot(sh, e.target.value);
@@ -3150,63 +2754,27 @@ window.SB3D={
     if(!opt || sel.value === opt.value) return;
     sel.value = opt.value; sel.onchange({ target: sel });
   }
-  function holdEdit(sh, field, value){
-    const k = sh.key + "|" + field, was = __pendingEdits[k];
-    if(was && was.wake) was.wake();
-    return __pendingEdits[k] = { v: value, t: Date.now(), hold: true };   // held until the Sheet has it
-  }
-  // One at a time for each box, so an older value can't land after a newer one
-  const __sending = {};
-  function queueField(sh, field, edit, prev){
-    const k = sh.key + "|" + field;
-    return __sending[k] = (__sending[k] || Promise.resolve()).then(() => sendShotField(sh, field, edit, prev));
-  }
-  // Text saves itself after a pause, and before the page or the view changes, not only when you click away
-  const TEXT_FIELDS = ["fDesc", "fNotes", "fCast"];
-  let __textT = 0;
-  function flushText(){ clearTimeout(__textT); __textT = 0; TEXT_FIELDS.forEach((id) => { const el = document.getElementById(id); if(el && el.onchange) el.onchange({ target: el }); }); }
-  document.addEventListener("input", (e) => { if(TEXT_FIELDS.includes(e.target.id)){ clearTimeout(__textT); __textT = setTimeout(flushText, 1500); } });
-  document.addEventListener("visibilitychange", () => { if(document.hidden && __textT) flushText(); });
-  window.addEventListener("beforeunload", () => { if(__textT) flushText(); });
   function saveShotField(sh, field, value, fromCam){
-    const prev = sh[field] || "";
+    const prev = sh[field];
     if(prev === value) return;
     sh[field] = value;
-    const edit = holdEdit(sh, field, value);
+    __pendingEdits[sh.key + "|" + field] = { v: value, t: Date.now() };
     if(sh.key === S.curShotKey) setTimeout(sheetShotTag, 0);
     if(!fromCam && SHEET_CAM_FIELDS[field]) sheetToCamera(sh);
-    sent(queueField(sh, field, edit, prev));
-  }
-  // Drive out of reach isn't a reason to throw away what was typed (it used to be put back to the old words):
-  // keep it and try again. Only a real refusal puts the old value back.
-  async function sendShotField(sh, field, edit, prev){
-    let key = sh.key, k = key + "|" + field; const newest = () => __pendingEdits[k] === edit;   // false once the same box is changed again
-    for(let wait = 4000; newest(); wait = Math.min(wait * 2, 60000)){
-      setStatus("Saving…");
-      let res;
-      try{ res = await apiPost("sb_editshot", { fileId: S.fileId, shotKey: key, field: field, value: edit.v }); }
-      catch(err){ res = { ok:false, error: err.message || String(err) }; }
-      if(!newest()) return;
-      if(res && (res.network || res.transient)){
-        setStatus("Not saved yet: " + res.error + " Trying again shortly. Keep this tab open.", true);
-        await sent(new Promise((go) => { const t = setTimeout(go, wait); edit.wake = () => { clearTimeout(t); go(); }; window.addEventListener("online", () => { clearTimeout(t); go(); }, { once: true }); }), 0);
-        // Someone may have deleted or moved shots meanwhile, and then this key is another shot's: find ours again
-        const sl = newest() && await apiGet("shotlistdata", { fileId: S.fileId });
-        if(newest() && sl && sl.ok !== false && Array.isArray(sl.shots)){
-          const skip = KEYS.FIELDS.filter((f) => __pendingEdits[key + "|" + f]), now = KEYS.findAgain(sl.shots, Object.assign({}, sh, { key }), skip);
-          if(!now){ delete __pendingEdits[k]; notify("The Shot List changed while you were offline, so this wasn't saved to any shot: “" + edit.v + "”. Copy it and add it again.", true, 60000); adoptShotlist(sl); return; }
-          if(now !== key){ delete __pendingEdits[k]; key = now; k = key + "|" + field; __pendingEdits[k] = edit; }
-        }
-        continue;
+    setStatus("Saving…");
+    apiPost("sb_editshot", { fileId: S.fileId, shotKey: sh.key, field: field, value: value }).then((res) => {
+      if(!res || res.ok === false){
+        sh[field] = prev;
+        setStatus("Couldn't save that change: " + ((res && res.error) || "unknown error"));
+        if(S.curShotKey === sh.key) renderRightRailInfo(sh);
+        return;
       }
-      if(res && res.ok !== false){ edit.hold = false; edit.t = Date.now(); setStatus("Saved · " + new Date().toLocaleTimeString()); livePing(); return; }
-      delete __pendingEdits[k];
-      const cur = S.shots.find((x) => x.key === key) || sh;
-      cur[field] = prev;
-      setStatus("Couldn't save that change: " + ((res && res.error) || "unknown error"), true);
-      if(S.curShotKey === cur.key) renderRightRailInfo(cur);
-      return;
-    }
+      setStatus("Saved · " + new Date().toLocaleTimeString()); livePing();
+    }).catch((err) => {
+      sh[field] = prev;
+      setStatus("Couldn't save that change: " + (err.message || err));
+      if(S.curShotKey === sh.key) renderRightRailInfo(sh);
+    });
   }
 
   function buildToolbar(){
@@ -3339,17 +2907,17 @@ window.SB3D={
     wireZoomWheel();
     mountBlocking(shotKey);
   }
-  let __resizeT = 0, __inking = false, __resizeWaiting = false;   // a resize mid-line waits for the line (phones resize as their bars slide away)
+  let __resizeT = 0;
   window.addEventListener("resize", () => {
     clearTimeout(__resizeT);
-    __resizeT = setTimeout(() => { if(__inking){ __resizeWaiting = true; return; } if(S.view === "focus" && S.curShotKey && document.getElementById("panelStack")) buildCanvasStack(S.curShotKey); }, 150);
+    __resizeT = setTimeout(() => { if(S.view === "focus" && S.curShotKey && document.getElementById("panelStack")) buildCanvasStack(S.curShotKey); }, 150);
   });
 
   /* ---------------- Previous / next shot, across scenes in board order ---------------- */
   function boardOrder(){ const out = []; S.scenes.forEach((sc) => orderedShotsForScene(sc.n).forEach((sh) => out.push(sh))); return out; }
   function stepShot(dir){
     const all = boardOrder(); const i = all.findIndex((x) => x.key === S.curShotKey);
-    const next = all[i + dir]; if(!next || mustWait()) return;
+    const next = all[i + dir]; if(!next) return;
     history.replaceState({ view: "focus", shotKey: next.key }, "", location.href);
     showFocus(next.key, true);
   }
@@ -3406,36 +2974,23 @@ window.SB3D={
 
     // The eraser previews on the ink layer itself (a snapshot of the ink, with the live erase cut out
     // of it), so you see exactly what's being removed while you drag — not only after letting go.
-    // Layers above the one being drawn on aren't cut by the eraser, so they're put back on top (it used to look as if they were).
-    let inkSnap = null, inkOver = null, pid = null, ptype = "";
-    const snap = (only) => {
-      const ink = document.getElementById("cvInk"), c = document.createElement("canvas"), v = panelData(shotKey).layerVis || {};
-      c.width = ink.width; c.height = ink.height;
-      renderPanelToCanvas(shotKey, c, { only, hiddenLayers: { sketch: v.sketch === false, line: v.line === false, shading: v.shading === false } });
-      return c;
-    };
+    let inkSnap = null;
     cv.onpointerdown = (e) => {
-      if(e.pointerType === "mouse" && e.button !== 0) return;
-      // A second finger or a resting palm never interrupts a line. A pen does take over from a palm that landed first.
-      if(drawing && !(e.pointerType === "pen" && ptype === "touch")) return;
-      if(e.pointerType === "pen") S.penSeen = true;
-      if(drawing){ ctx.clearRect(0, 0, cv.width, cv.height); if(inkSnap) redrawStack(); liveInkEnd(); }
-      drawing = true; __inking = true; pid = e.pointerId; ptype = e.pointerType; pts = [posOf(e)];
+      drawing = true; pts = [posOf(e)];
       cv.setPointerCapture(e.pointerId);
-      inkSnap = inkOver = null;
-      if(S.tool === "eraser" && document.getElementById("cvInk")){
-        const at = LAYER_DEFS.findIndex((L) => L.id === S.activeLayer), ids = LAYER_DEFS.map((L) => L.id);
-        inkSnap = snap(ids.slice(0, at + 1)); inkOver = snap(ids.slice(at + 1));
+      inkSnap = null;
+      if(S.tool === "eraser"){
+        const ink = document.getElementById("cvInk");
+        if(ink){ inkSnap = document.createElement("canvas"); inkSnap.width = ink.width; inkSnap.height = ink.height; inkSnap.getContext("2d").drawImage(ink, 0, 0); }
       }
     };
     cv.onpointermove = (e) => {
-      if(!drawing || e.pointerId !== pid) return;
+      if(!drawing) return;
       pts.push(posOf(e));
       if(inkSnap){
         const ink = document.getElementById("cvInk"), ic = ink.getContext("2d");
         ic.clearRect(0, 0, ink.width, ink.height); ic.drawImage(inkSnap, 0, 0);
         drawStrokeOn(ic, liveStroke(pts), ink.width, ink.height);
-        ic.drawImage(inkOver, 0, 0);
         liveInk(shotKey, pts);
         return;
       }
@@ -3443,21 +2998,19 @@ window.SB3D={
       drawStrokeOn(ctx, liveStroke(pts), cv.width, cv.height);
       liveInk(shotKey, pts);
     };
-    const finish = (e) => {
-      if(!drawing || (e && e.pointerId !== pid)) return;
-      drawing = false; __inking = false; pid = null;
+    const finish = () => {
+      if(!drawing) return;
+      drawing = false;
       ctx.clearRect(0, 0, cv.width, cv.height);
-      if(pts.length === 1 && !inkSnap && !(ptype === "touch" && S.penSeen)) pts.push([pts[0][0] + 0.5, pts[0][1] + 0.5]);   // a tap is a dot (but not a palm touching down between pen strokes)
       if(pts.length > 1) commitStroke(shotKey, liveStroke(pts));
-      else if(inkSnap || pts.length) redrawStack();
+      else if(inkSnap) redrawStack();
       liveInkEnd();
-      inkSnap = inkOver = null;
+      inkSnap = null;
       pts = [];
-      if(__resizeWaiting){ __resizeWaiting = false; window.dispatchEvent(new Event("resize")); }
     };
     cv.onpointerup = finish;
     cv.onpointercancel = finish;
-    cv.onpointerleave = (e) => finish(e);
+    cv.onpointerleave = () => { if(drawing) finish(); };
     cv.addEventListener("pointermove", (e) => moveBrushCursor(e));
     cv.addEventListener("pointerdown", (e) => moveBrushCursor(e));
     cv.addEventListener("pointerenter", (e) => moveBrushCursor(e));
@@ -3476,11 +3029,11 @@ window.SB3D={
     apiPost("sb_mark", { fileId: S.fileId }).catch(() => {});
   }
 
-  function commitStroke(shotKey, stroke){
+  function commitStroke(shotKey, stroke, isRetry){
     const p = panelData(shotKey);
     const localId = stroke._k || ("l" + Date.now() + Math.random().toString(36).slice(2, 7));
     stroke._k = localId;
-    {
+    if(!isRetry){
       noteAction(shotKey, "ink", !!stroke._fromRedo);
       if(stroke._fromRedo){ const hk = __hist[fbKey(shotKey)]; if(hk && hk[hk.length - 1] === "ink") hk.pop(); }
       p.strokes[localId] = stroke;
@@ -3490,39 +3043,30 @@ window.SB3D={
       updateUndoState();
       markHasContentOnce();
     }
-    if(!S.boardRef){ saveLocalBoard(); return; }
-    if(LIVE.uid && !stroke.u) stroke.u = LIVE.uid;
-    __inkOut++;
-    sent(sendStroke(shotKey, stroke, localId)).then(() => { __inkOut--; });
-  }
-  // A refused save used to leave the line on screen and out of the cloud, so it vanished at the next change. Now the
-  // line stays, access to the room is asked for again, and it's retried until it's in (or undone).
-  let __inkOut = 0;   // strokes not in the cloud yet
-  async function sendStroke(shotKey, stroke, localId){
-    const p = panelData(shotKey);
-    for(let wait = 1500; ; wait = Math.min(wait * 2, 60000)){
+    if(S.boardRef){
       setStatus("Saving…");
+      if(LIVE.uid && !stroke.u) stroke.u = LIVE.uid;
       const ref = S.boardRef.child("panels/" + fbKey(shotKey) + "/strokes").push();
       LIVE.pushed[ref.key] = localId;
       const payload = Object.assign({}, stroke, { pts: JSON.stringify(stroke.pts) });
       delete payload._k;
-      let err = null;
-      try{ await ref.set(payload); }catch(e){ err = e || new Error("refused"); }
-      delete LIVE.pushed[ref.key];
-      const there = !!(p.strokes[localId] || p.strokes[ref.key]);
-      delete p.strokes[localId]; delete p.strokes[ref.key];
-      if(!err){
+      ref.set(payload).then(() => {
+        delete LIVE.pushed[ref.key];
         // Undone while it was still uploading: take it back out of the cloud too (it used to reappear)
-        if(there) p.strokes[ref.key] = Object.assign({}, stroke, { _k: ref.key }); else ref.remove().catch(() => {});
+        if(!p.strokes[localId] && !p.strokes[ref.key]){ ref.remove().catch(() => {}); setStatus("Saved · " + new Date().toLocaleTimeString()); return; }
+        delete p.strokes[localId]; p.strokes[ref.key] = Object.assign({}, stroke, { _k: ref.key });
         setStatus("Saved · " + new Date().toLocaleTimeString());
-        return;
-      }
-      if(!there) return;
-      p.strokes[localId] = stroke;
-      setStatus("Drawing not saved yet (" + (err.message || err) + "). Trying again. Keep this tab open.", true);
-      try{ S.roomAccessP = window.camp.roomAccess(window.firebase.auth(), S.fileId); }catch(_e){}
-      await new Promise((go) => setTimeout(go, wait));
-      if(!p.strokes[localId]) return;
+      }).catch((err) => {
+        // Kept on this device (p.strokes[localId] is untouched) so nothing is lost — one automatic
+        // retry, then a message with the real reason instead of a generic "check your connection".
+        const msg = (err && err.message) || String(err);
+        delete LIVE.pushed[ref.key];
+        if(!p.strokes[localId]) return;
+        if(!isRetry){ setStatus("Saving…"); setTimeout(() => commitStroke(shotKey, stroke, true), 1500); return; }
+        setStatus("Not saved to the cloud (" + msg + ") — kept on this device only for now.", true);
+      });
+    }else{
+      saveLocalBoard();
     }
   }
   // Newest stroke first. Local ids ("l<time>") are still uploading, so they're always the newest;
@@ -3544,7 +3088,7 @@ window.SB3D={
     (S.redo[rk] = S.redo[rk] || []).push(Object.assign({}, stroke, { pts: (stroke.pts || []).map((pt) => pt.slice()) }));
     redrawStack();
     updateUndoState();
-    if(S.boardRef && !/^l\d/.test(last)) sent(S.boardRef.child("panels/" + fbKey(S.curShotKey) + "/strokes/" + last).remove());
+    if(S.boardRef && !/^l\d/.test(last)) S.boardRef.child("panels/" + fbKey(S.curShotKey) + "/strokes/" + last).remove();
     else if(!S.boardRef) saveLocalBoard();
   }
   function redoStroke(){
@@ -3604,7 +3148,6 @@ window.SB3D={
         if(!prev){ const sh = S.shots.find((x) => x.key === shotKey), sc = sh && S.scenes.find((x) => String(x.n) === String(sh.scene));
           if(sc && /night/i.test(sc.dn || "")) p.blocking.opts.night = true; }
         if(p.blocking.fade == null) p.blocking.fade = 0.85;
-        delete p.blocking.link; __frameOnce = shotKey;
       }
       p.blocking.on = true;
       saveBlocking(shotKey); markHasContentOnce();
@@ -3642,18 +3185,15 @@ window.SB3D={
   }
 
   /* ---------------- 3D blocking <-> Shot List Sheet (Size / Angle / Lens) ----------------
-     Both ways, on shots where "Link camera to shot details" is ticked: changing a dropdown (here or in the Sheet) reframes the 3D camera;
+     Both ways, automatically: changing a dropdown (here or in the Sheet) reframes the 3D camera;
      finishing a camera move writes the matching Size / Angle / Lens back through sb_editshot.
      Values a camera can't express are never overwritten. */
   const SHEET_CAM_FIELDS = { size:"fSize", angle:"fAngle", lens:"fLens" };
   const SHEET_KEEP = { size:["OTS","TWO SHOT","INSERT","CUTAWAY"], angle:["POV"], lens:["Zoom"] };
   function blockingLive(shotKey){ return S.view === "focus" && S.curShotKey === shotKey && blockingOn(shotKey) && window.SB3D && SB3D.loaded() && SB3D.isMounted(); }
-  // Linked or not is kept per shot. Until someone picks, the camera and the details are left as each was set.
-  const LINK_DEFAULT = false;
-  function camLinked(shotKey){ const b = panelData(shotKey).blocking; return !!b && (typeof b.link === "boolean" ? b.link : LINK_DEFAULT); }
-  function sheetToCamera(sh, once){ if(!once && !camLinked(sh.key)) return; if(blockingLive(sh.key)) SB3D.applyShot({ size: sh.size || "", angle: sh.angle || "", lens: sh.lens || "" }); }
+  function sheetToCamera(sh){ if(blockingLive(sh.key)) SB3D.applyShot({ size: sh.size || "", angle: sh.angle || "", lens: sh.lens || "" }); }
   function cameraToSheet(shotKey){
-    if(!blockingLive(shotKey) || !camLinked(shotKey)) return;
+    if(!blockingLive(shotKey)) return;
     const sh = S.shots.find((x) => x.key === shotKey); if(!sh) return;
     const r = SB3D.readShot();
     Object.keys(SHEET_CAM_FIELDS).forEach((f) => {
@@ -3663,16 +3203,14 @@ window.SB3D={
       const el = document.getElementById(SHEET_CAM_FIELDS[f]); if(el) el.value = v;
     });
   }
-  // When a linked shot opens with blocking on: if the Sheet says something the camera doesn't show
+  // When a shot opens with blocking on: if the Sheet says something the camera doesn't show
   // (edited in the Sheet, or blocking only just turned on), frame the camera from the Sheet.
-  let __frameOnce = "";   // blocking just turned on for the first time: start from the shot's own Size / Angle / Lens
   function reconcileWithSheet(shotKey){
-    const once = __frameOnce === shotKey; if(once) __frameOnce = "";
-    if(!blockingLive(shotKey) || !(once || camLinked(shotKey))) return;
+    if(!blockingLive(shotKey)) return;
     const sh = S.shots.find((x) => x.key === shotKey); if(!sh) return;
     const r = SB3D.readShot();
     const off = Object.keys(SHEET_CAM_FIELDS).some((f) => { const cur = sh[f] || ""; return cur && !SHEET_KEEP[f].includes(cur) && r[f] !== cur; });
-    if(off) sheetToCamera(sh, once);
+    if(off) sheetToCamera(sh);
   }
 
   /* ---------------- Characters from the Shot List ----------------
@@ -3713,7 +3251,7 @@ window.SB3D={
       if(LIVE.blkSeen[k] === blk) return;          // nothing new (e.g. someone else's version just arrived)
       LIVE.blkSeen[k] = blk; LIVE.blkMine[k] = Date.now();
       setStatus("Saving…");
-      sent(S.boardRef.child("panels/" + k + "/blocking").set(blk))
+      S.boardRef.child("panels/" + k + "/blocking").set(blk)
         .then(() => setStatus("Saved · " + new Date().toLocaleTimeString()))
         .catch((err) => { delete LIVE.blkSeen[k]; setStatus("3D blocking not saved to the cloud (" + ((err && err.message) || err) + ").", true); });
     }, 700);
@@ -3721,7 +3259,7 @@ window.SB3D={
   function saveBlockSets(sets){
     S.blockSets = sets || {};
     if(!S.boardRef){ saveLocalBoard(); return; }
-    sent(S.boardRef.child("blockSets").set(JSON.stringify(S.blockSets)))
+    S.boardRef.child("blockSets").set(JSON.stringify(S.blockSets))
       .catch((err) => setStatus("Saved location not stored in the cloud (" + ((err && err.message) || err) + ").", true));
   }
   function setMode3d(m){
@@ -3798,9 +3336,7 @@ window.SB3D={
     const sh = S.shots.find((x) => x.key === S.curShotKey);
     setShotTag(sh ? [sh.size, sh.lens, sh.angle].filter(Boolean).join(" · ") : "");
   }
-  // A colour is for drawing: with the eraser still in hand, picking one used to rub out the lines you drew over.
-  function inkTool(){ if(S.tool === "eraser") S.tool = "pencil"; }
-  function setInkColor(c){ S.color = c; inkTool(); savePrefs(); if(!S.drawOn) setDrawOn(true); else buildToolbar(); }
+  function setInkColor(c){ S.color = c; savePrefs(); if(!S.drawOn) setDrawOn(true); else buildToolbar(); }
 
 
   /* ---------------- Board thumbnails + print: 3D blocking under the sketch ----------------
@@ -3861,7 +3397,7 @@ window.SB3D={
   let __slSig = "", __slBusy = false, __slLast = 0, __slTimer = 0;
   const __pendingEdits = {};
   const DETAIL_FIELDS = { fShot:"shot", fSize:"size", fAngle:"angle", fMove:"move", fLens:"lens", fEquip:"equip", fStatus:"status", fCast:"cast", fDesc:"desc", fNotes:"notes" };
-  function shotlistSig(sl){ return JSON.stringify([sl.scenes || [], (sl.shots || []).map((x) => Object.assign({}, x, { shot: x.no === undefined ? x.shot : x.no, no: 0 }))]); }
+  function shotlistSig(sl){ return JSON.stringify([sl.scenes || [], sl.shots || []]); }
   function startShotlistWatch(){
     clearInterval(__slTimer);
     __slTimer = setInterval(() => refreshShotlist(false), 30000);
@@ -3871,15 +3407,12 @@ window.SB3D={
   async function refreshShotlist(force){
     if(__slBusy || __sbHeld || document.hidden || !S.fileId) return;
     if(!force && Date.now() - __slLast < 5000) return;
-    if(__dragShot || document.querySelector(".modalShade")) return;
+    if(__dragShot || __relabelRuns || document.querySelector(".modalShade")) return;
     __slBusy = true; __slLast = Date.now();
-    const gen = __opGen, seq = LIVE.lockSeq;
     try{
       const sl = await apiGet("shotlistdata", { fileId: S.fileId });
       if(!sl || sl.ok === false || !Array.isArray(sl.shots)) return;
-      if(gen !== __opGen || __opBusy) return;   // read before a shot was added, moved or deleted here: out of date
       if(adoptShotlist(sl)) sbCachePut({ title: S.title, room: S.roomKey, prev: S.prevRooms, sl });
-      if(seq === LIVE.lockSeq && !lockLive(LIVE.lock)) LIVE.behind = false;
     }catch(_e){
     }finally{ __slBusy = false; }
   }
@@ -3897,7 +3430,6 @@ window.SB3D={
       const sig = shotlistSig(sl);
       if(sig === __slSig) return false;
       __slSig = sig;
-      keepLostScenes(S.shots.slice(), sl.shots);
       const before = S.shots.find((x) => x.key === S.curShotKey);
       const camBefore = before ? { size: before.size || "", angle: before.angle || "", lens: before.lens || "" } : null;
       applyShotlistData(sl);
@@ -3933,18 +3465,44 @@ window.SB3D={
   }
 
 
+  /* ---------------- Shot names ----------------
+     Rename a shot from Shot Details, and when shots are dragged into a new order the scene's shots
+     are renamed to match where they now sit (1A, 1B, 1C…). Both write the Shot column of the Shot
+     List through sb_editshot, one shot at a time. */
+  function shotLetters(i){ let s = ""; i++; while(i > 0){ const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; }
   function renameShot(sh, value){
-    const v = String(value || "").trim().slice(0, 12), k = fbKey(sh.key), el = document.getElementById("fShot");
-    const p = panelData(sh.key), was = p.name || "", name = v === sh.no ? "" : v;   // empty, or its own number: back to the Shot List's
-    if(name !== was){
-      if(name && (S.shotsByScene[sh.scene] || []).some((x) => x.key !== sh.key && x.shot === name)) notify("Another shot in this scene is already called " + name + ".", true);
-      if(name) p.name = name; else delete p.name;
-      applyNames();
-      if(S.boardRef){ setStatus("Saving…"); sent(S.boardRef.child("panels/" + k + "/name").set(name || null)).then(() => setStatus("Saved · " + new Date().toLocaleTimeString())).catch((err) => { if(was) p.name = was; else delete p.name; applyNames(); setStatus("Couldn't save the name (" + ((err && err.message) || err) + ").", true); }); }
-      else saveLocalBoard();
-    }
-    if(el) el.value = sh.shot || "";
+    const v = String(value || "").trim().slice(0, 12);
+    const el = document.getElementById("fShot");
+    if(!v || v === sh.shot){ if(el) el.value = sh.shot || ""; return; }
+    const clash = (S.shotsByScene[sh.scene] || []).some((x) => x !== sh && x.shot === v);
+    if(clash) notify("Another shot in this scene is already called " + v + ".", true);
+    saveShotField(sh, "shot", v, true);
     updateShotNav();
+  }
+  let __relabelBusy = Promise.resolve(), __relabelRuns = 0;
+  function relabelScene(sceneN, shots){
+    const changes = shots.map((sh, i) => [sh, String(sceneN) + shotLetters(i)]).filter(([sh, want]) => sh.shot !== want);
+    if(!changes.length) return;
+    // Rename on screen straight away, then write each change to the Sheet in order.
+    changes.forEach(([sh, want]) => { sh._prevShot = sh.shot; sh.shot = want; __pendingEdits[sh.key + "|shot"] = { v: want, t: Date.now(), hold: true }; });
+    __relabelRuns++;
+    setStatus("Renaming shots…");
+    __relabelBusy = __relabelBusy.then(async () => {
+      let failed = 0, err = "";
+      for(const [sh, want] of changes){
+        try{
+          const res = await apiPost("sb_editshot", { fileId: S.fileId, shotKey: sh.key, field: "shot", value: want });
+          if(!res || res.ok === false) throw new Error((res && res.error) || "unknown error");
+          const pe = __pendingEdits[sh.key + "|shot"]; if(pe && pe.v === want){ pe.hold = false; pe.t = Date.now(); }
+        }catch(e){ failed++; err = e.message || String(e); sh.shot = sh._prevShot; delete __pendingEdits[sh.key + "|shot"]; }
+        delete sh._prevShot;
+      }
+      __relabelRuns--;
+      if(failed){ notify("Couldn't rename " + failed + " shot" + (failed === 1 ? "" : "s") + " in the Shot List: " + err, true); if(S.view === "overview") renderOverview(); setStatus(""); }
+      else setStatus("Shots renamed · " + new Date().toLocaleTimeString());
+      livePing();
+    });
+    if(S.view === "overview") renderOverview();
   }
 
 
@@ -3982,7 +3540,7 @@ window.SB3D={
       else b.insertAdjacentHTML("beforeend", `<div class="none" style="aspect-ratio:${S.ratio} / 1;">No sketch</div>`);
       const newScene = cur && String(sh.scene) !== String(cur.scene);
       b.insertAdjacentHTML("beforeend", `<span class="lbl">${tag} · ${escapeHtml((newScene ? "Sc " + sh.scene + " · " : "") + sh.shot)}</span>`);
-      b.onclick = () => { if(mustWait()) return; history.replaceState({ view: "focus", shotKey: sh.key }, "", location.href); showFocus(sh.key, true); };
+      b.onclick = () => { history.replaceState({ view: "focus", shotKey: sh.key }, "", location.href); showFocus(sh.key, true); };
       return b;
     };
     const arrow = () => { const a = document.createElement("div"); a.className = "seqArrow"; a.textContent = "↓"; return a; };
@@ -4006,6 +3564,7 @@ window.SB3D={
     if(side === "after") at += 1;
     shots.splice(at, 0, moved);
     saveSceneOrder(sceneN, shots);
+    relabelScene(sceneN, shots);
     renderOverview();
   }
 
@@ -4044,8 +3603,8 @@ window.SB3D={
     if(blk){ p.blocking = null; S.mode3d = "draw"; }
     __hist[fbKey(k)] = []; __histRedo[fbKey(k)] = [];
     if(S.boardRef){
-      if(ink) sent(S.boardRef.child("panels/" + fbKey(k) + "/strokes").remove()).catch(() => {});
-      if(blk) sent(S.boardRef.child("panels/" + fbKey(k) + "/blocking").remove()).catch(() => {});
+      if(ink) S.boardRef.child("panels/" + fbKey(k) + "/strokes").remove().catch(() => {});
+      if(blk) S.boardRef.child("panels/" + fbKey(k) + "/blocking").remove().catch(() => {});
     }else saveLocalBoard();
     showFocus(k, true);
     notify((ink && blk ? "Shot cleared" : ink ? "Drawing cleared" : "3D blocking cleared") + " — Undo brings it back.");
@@ -4061,17 +3620,12 @@ window.SB3D={
     if(c.ink) p.strokes = c.strokes || {};
     if(c.blk) p.blocking = c.blocking || null;
     if(S.boardRef){
-      // In one go: put back one at a time, the first to land made the board drop the rest
-      if(c.ink){
-        const up = {}, all = {};
-        Object.keys(p.strokes).sort(KEYS.strokeOrder).forEach((sk) => {
-          const id = /^l\d/.test(sk) ? S.boardRef.child("panels").push().key : sk, payload = Object.assign({}, p.strokes[sk], { pts: JSON.stringify(p.strokes[sk].pts || []) });
-          delete payload._k; up[id] = payload; all[id] = Object.assign({}, p.strokes[sk], { _k: id });
-        });
-        p.strokes = all;
-        if(Object.keys(up).length) sent(S.boardRef.child("panels/" + fbKey(c.key) + "/strokes").update(up)).catch((err) => setStatus("Not saved to the cloud (" + ((err && err.message) || err) + ").", true));
-      }
-      const blk = c.blk && blockingBlob(p.blocking); if(blk) sent(S.boardRef.child("panels/" + fbKey(c.key) + "/blocking").set(blk)).catch(() => {});
+      if(c.ink) Object.keys(p.strokes).forEach((sk) => {
+        if(/^l\d/.test(sk)) return;
+        const st = p.strokes[sk], payload = Object.assign({}, st, { pts: JSON.stringify(st.pts || []) }); delete payload._k;
+        S.boardRef.child("panels/" + fbKey(c.key) + "/strokes/" + sk).set(payload).catch(() => {});
+      });
+      const blk = c.blk && blockingBlob(p.blocking); if(blk) S.boardRef.child("panels/" + fbKey(c.key) + "/blocking").set(blk).catch(() => {});
     }else saveLocalBoard();
     showFocus(c.key, true);
     notify("Shot restored.");
@@ -4095,7 +3649,7 @@ window.SB3D={
   function commitColorPop(){
     closeColorPop();
     S.recentColors = [S.color].concat((S.recentColors || []).filter((c) => c !== S.color)).slice(0, 8);
-    inkTool(); savePrefs(); if(!S.drawOn) setDrawOn(true); else buildToolbar();
+    savePrefs(); if(!S.drawOn) setDrawOn(true); else buildToolbar();
   }
   function openColorPop(anchor){
     if(document.getElementById("colorPop")){ commitColorPop(); return; }
@@ -4144,7 +3698,7 @@ window.SB3D={
       if(!res || res.ok === false){ notify((res && res.error) || "Couldn't upload that image.", true); return; }
       const p = panelData(shotKey);
       p.ref = { imageId: res.imageId };
-      if(S.boardRef) sent(S.boardRef.child("panels/" + fbKey(shotKey) + "/ref").set(p.ref));
+      if(S.boardRef) S.boardRef.child("panels/" + fbKey(shotKey) + "/ref").set(p.ref);
       markHasContentOnce();
       saveLocalBoard();
       notify("Reference photo added");

@@ -497,25 +497,19 @@ function stepHist(pid, back){
   save(pid, next, true); rerender();
   H().toast(back ? "Undone." : "Redone.", "ok", 1200);
 }
-// The plan in the database as this device last saw it: what an edit started from, so only the edit itself is saved
-function storedPlan(pid){ const p = H().project(pid); return (p && p.production) ? JSON.parse(JSON.stringify(p.production)) : null; }
-// from: the stored plan the edit was made on, when that was before now (a question was asked in between)
-function save(pid, plan, noHist, from){
+function save(pid, plan, noHist){
   if(pending && pending.pid !== pid) flush();   // another project's edit is still waiting: save it first, don't drop it
-  if(!noHist){ remember(pid); P.histSaved(HIST[pid], plan); }
-  pending = { pid, plan, base: pending ? pending.base : (from === undefined ? storedPlan(pid) : from) };
+  if(!noHist) remember(pid);
+  pending = { pid, plan };
   clearTimeout(saveT);
   saveT = setTimeout(flush, 250);
 }
 async function flush(){
   if(!pending) return;
-  const { pid, plan, base } = pending; pending = null;
-  try{ await H().writeProduction(pid, plan, base); }
+  const { pid, plan } = pending; pending = null;
+  try{ await H().writeProduction(pid, plan); }
   catch(err){ H().toast("Couldn't save the production plan: " + ((err && err.message) || err)); }
 }
-// Leaving within the moment an edit waits: send it first (before CampSaves decides whether to ask)
-window.addEventListener("beforeunload", flush, true);
-window.addEventListener("pagehide", flush);
 // The plan as everyone sees it right now (including an edit still waiting to save)
 function planOf(pid){
   if(pending && pending.pid === pid) return P.normalize(pending.plan);
@@ -1876,8 +1870,7 @@ function autoPlan(pid, ctx, all){
   if(r.unplaced.length) H().toast(r.unplaced.length + " scene" + (r.unplaced.length === 1 ? " doesn't" : "s don't") + " fit in " + r.plan.settings.days + " days at these limits (" + P.fmtEighths(r.plan.settings.maxEighths) + " pages, " + r.plan.settings.maxHours + " hours a day, and days off). Add days or raise a limit.");
 }
 function confirmShrink(pid, r){
-  const from = pending && pending.pid === pid ? undefined : storedPlan(pid);
-  const go = () => { if(r.moved.length) S.notice[pid] = Object.assign({ added: [], removed: [] }, S.notice[pid] || {}, { moved: r.moved }); save(pid, r.plan, false, from); rerender(); };
+  const go = () => { if(r.moved.length) S.notice[pid] = Object.assign({ added: [], removed: [] }, S.notice[pid] || {}, { moved: r.moved }); save(pid, r.plan); rerender(); };
   if(!r.moved.length){ go(); return; }
   H().confirm("Remove shoot days?", r.moved.length + " scene" + (r.moved.length === 1 ? " goes" : "s go") + " back to Unscheduled.", "Remove days", true).then((ok) => { if(ok) go(); else rerender(); });
 }

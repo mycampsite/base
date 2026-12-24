@@ -18,7 +18,7 @@
       var prev = d.activeElement, shade = d.createElement("div");
       shade.className = "campDlgShade";
       shade.innerHTML = '<form class="campDlg" role="dialog" aria-modal="true"><h2></h2><p></p>' +
-        (o.input != null ? '<input class="campDlgIn" type="text" autocomplete="off">' : "") + (o.picks ? '<div class="campDlgPicks"></div>' : "") +
+        (o.input != null ? '<input class="campDlgIn" type="text" autocomplete="off">' : "") +
         '<div class="campDlgBtns">' + (o.cancel ? '<button type="button" class="campDlgNo"></button>' : "") + '<button type="submit" class="campDlgOk"></button></div></form>';
       var f = shade.firstChild, inp = f.querySelector(".campDlgIn");
       f.querySelector("h2").textContent = o.title || "";
@@ -26,15 +26,9 @@
       var ok = f.querySelector(".campDlgOk"); ok.textContent = o.ok || "OK"; if (o.danger) ok.classList.add("danger");
       var no = f.querySelector(".campDlgNo"); if (no) no.textContent = o.cancel;
       if (inp) inp.value = o.input || "";
-      var ticks = (o.picks || []).map(function (it) {
-        var l = d.createElement("label"), c = d.createElement("input"); c.type = "checkbox"; c.value = it.id; c.checked = !!it.on;
-        c.onchange = function () { ok.disabled = !ticks.some(function (x) { return x.checked; }); };
-        l.appendChild(c); l.appendChild(d.createTextNode(it.label)); f.querySelector(".campDlgPicks").appendChild(l); return c;
-      });
-      if (ticks.length) ok.disabled = !ticks.some(function (x) { return x.checked; });
       function done(v) { d.removeEventListener("keydown", onKey, true); shade.remove(); try { prev && prev.focus && prev.focus({ preventScroll: true }); } catch (_e) {} resolve(v); }
       function onKey(e) { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(o.cancel ? (inp ? null : false) : true); } }
-      f.onsubmit = function (e) { e.preventDefault(); done(inp ? inp.value : o.picks ? ticks.filter(function (x) { return x.checked; }).map(function (x) { return x.value; }) : true); };
+      f.onsubmit = function (e) { e.preventDefault(); done(inp ? inp.value : true); };
       if (no) no.onclick = function () { done(inp ? null : false); };
       shade.addEventListener("pointerdown", function (e) { if (e.target === shade) done(o.cancel ? (inp ? null : false) : true); });
       d.addEventListener("keydown", onKey, true);
@@ -47,9 +41,7 @@
   window.CampUI = {
     confirm: function (msg, okLabel, danger) { var s = split(msg); return modal({ title: s.title, text: s.text, ok: okLabel || "OK", cancel: "Cancel", danger: !!danger }); },
     alert: function (msg) { var s = split(msg); return modal({ title: s.title, text: s.text, ok: "OK" }); },
-    prompt: function (msg, value) { var s = split(msg); return modal({ title: s.title, text: s.text, ok: "OK", cancel: "Cancel", input: value == null ? "" : String(value) }); },
-    // picks: [{ id, label, on }]. Answers with the ids ticked, or false if cancelled
-    pick: function (msg, picks, okLabel) { var s = split(msg); return modal({ title: s.title, text: s.text, ok: okLabel || "OK", cancel: "Cancel", picks: picks }); }
+    prompt: function (msg, value) { var s = split(msg); return modal({ title: s.title, text: s.text, ok: "OK", cancel: "Cancel", input: value == null ? "" : String(value) }); }
   };
   window.alert = function (msg) { window.CampUI.alert(msg); };
 
@@ -97,19 +89,6 @@
     }
   };
 
-  // Saves still on their way to the team. Closing the page, or following a link, while one is stuck (offline, or not
-  // answered after a few seconds) would drop it without a word, so the browser asks before leaving.
-  var out = new Map(), saveN = 0;
-  window.CampSaves = {
-    track: function (p, since) {   // since: 0 when it's already known to be stuck
-      var id = ++saveN, done = function () { out.delete(id); };
-      out.set(id, since === undefined ? Date.now() : since); Promise.resolve(p).then(done, done);
-      return p;
-    },
-    stuck: function () { var now = Date.now(), yes = false; out.forEach(function (t) { if (n.onLine === false || now - t > 2500) yes = true; }); return yes; }
-  };
-  window.addEventListener("beforeunload", function (e) { if (window.CampSaves.stuck()) { e.preventDefault(); e.returnValue = ""; } });
-
   // Offline notice. Pages that already show this in their own save status opt out with <body data-own-offline>.
   if (d.body && d.body.hasAttribute("data-own-offline")) return;
   var el = null, hideT = 0;
@@ -120,7 +99,7 @@
     }
     clearTimeout(hideT);
     el.classList.toggle("back", online);
-    el.lastChild.textContent = online ? "Back online" : "You're offline. Keep this tab open so your changes can save when you're back online.";
+    el.lastChild.textContent = online ? "Back online" : "You're offline. Changes won't save until you're back online.";
     void el.offsetWidth; el.classList.add("on");
     if (online) hideT = setTimeout(function () { el.classList.remove("on"); }, 2200);
   }

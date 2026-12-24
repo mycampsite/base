@@ -10,12 +10,8 @@ const L = (t, x, i) => ({ id: "l" + i, type: t, runs: [{ t: x }] });
 const lines = []; let n = 0;
 for(let s = 0; s < 12; s++){ lines.push(L("scene", (s % 2 ? "EXT. PARK" : "INT. HOUSE - KITCHEN") + " - DAY", n++)); lines.push(L("action", "ANA walks in. BEN follows.", n++)); lines.push(L("character", s % 3 ? "ANA" : "BEN", n++)); lines.push(L("dialogue", "Some words to say out loud.", n++)); }
 const DOC = { title: { title: "SMOKE", name: "Tester" }, lines, meta: { pages: 6 }, pageSettings: {} };
-let SHOTS = [], BUDGET = { info: true, sent: [] };
-const answer = (a, body) => a === "budgetinfo" ? (BUDGET.info ? { ok: true, exists: true, spreadsheetId: "budget-sheet-1", groups: ["Production", "Other"], depts: ["Production", "Sound"], roles: [{ role: "Boom operator", dept: "Sound" }],
-    areas: [{ code: "2400", name: "Locations", group: "Production" }] } : { ok: false, error: "Unknown action: budgetinfo" })
-  : a === "budget" ? (BUDGET.sent.push(JSON.parse(body).budgetAdd), BUDGET.fail ? { ok: false, error: "Google was busy." } : { ok: true, added: { areas: 1, lines: 1, crew: 1 }, totalBefore: 1000, grandTotal: 1500 })
-  : a === "load" ? { ok: true, doc: DOC, file: { name: "SMOKE", modified: new Date().toISOString() } }
-  : a === "treatmentload" ? { ok: true, exists: false } : a === "shotlistdata" ? { ok: true, shots: SHOTS, scenes: SHOTS.length ? [{ n: 1, id: "s1", key: "id:s1", scene: "1", head: "INT. HOUSE - DAY" }] : [] }
+const answer = (a) => a === "load" ? { ok: true, doc: DOC, file: { name: "SMOKE", modified: new Date().toISOString() } }
+  : a === "treatmentload" ? { ok: true, exists: false } : a === "shotlistdata" ? { ok: true, shots: [], scenes: [] }
   : a === "list" ? { ok: true, files: [{ id: "f1", name: "SMOKE", modified: new Date().toISOString() }], folders: [] } : { ok: true };
 const TYPES = { ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".css": "text/css", ".ttf": "font/ttf" };
 const srv = http.createServer((q, r) => {
@@ -24,7 +20,7 @@ const srv = http.createServer((q, r) => {
     let body = ""; q.on("data", (d) => { body += d; });
     q.on("end", () => {
       let a = u.searchParams.get("action"); try{ a = a || JSON.parse(body).action; }catch(_e){}
-      const cb = u.searchParams.get("callback") || u.searchParams.get("cb"), j = JSON.stringify(answer(a, body));
+      const cb = u.searchParams.get("callback") || u.searchParams.get("cb"), j = JSON.stringify(answer(a));
       r.writeHead(200, { "content-type": cb ? "text/javascript" : "application/json" }); r.end(cb ? cb + "(" + j + ")" : j);
     });
     return;
@@ -35,11 +31,10 @@ const srv = http.createServer((q, r) => {
 });
 
 let passed = 0, failed = 0;
-async function page(browser, name, url, check, setup){
+async function page(browser, name, url, check){
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } }), p = await ctx.newPage(), errs = [];
   p.on("pageerror", (e) => errs.push(e.message));
   await ctx.route(/^https?:\/\/(?!localhost)/, (r) => r.abort());           // no fonts, Firebase or Google: the pages must cope
-  if(setup) await setup(ctx);
   try{
     await p.goto(BASE + "/library.html"); await p.evaluate((ep) => localStorage.setItem("SCRIPTY_CLOUD_ENDPOINT_V1", ep), BASE + "/api");
     await p.goto(BASE + url); await p.waitForTimeout(2500);
@@ -49,27 +44,6 @@ async function page(browser, name, url, check, setup){
   }catch(e){ failed++; console.log("  FAIL " + name + "\n       " + (e && e.message)); }
   await ctx.close();
 }
-// A made-up signed-in owner with one project and one budget Sheet: stand-ins for the three Firebase modules
-const DB = { "userProjects/u1": { p1: true }, "projects/p1": { name: "SMOKE", folderId: "folder", members: { u1: { role: "owner", email: "t@example.com" } },
-  scripts: { f1: { fileId: "f1" } }, prodDocs: { "budget-sheet-1": { name: "SMOKE - Budget", url: "" } } } };
-const FAKE = {
-  "firebase-app.js": "export const initializeApp = () => ({});",
-  "firebase-auth.js": `const user = { uid: "u1", email: "t@example.com", displayName: "T", getIdToken: async () => "t" };
-    export const getAuth = () => ({ currentUser: user }); export const onAuthStateChanged = (a, f) => { setTimeout(() => f(user), 0); return () => {}; };
-    export const signInWithPopup = async () => {}, signInWithCredential = async () => {}, signOut = async () => {};
-    export class GoogleAuthProvider { setCustomParameters(){} addScope(){} static credential(){} }`,
-  "firebase-database.js": `const DB = ${JSON.stringify(DB)}, snap = (v) => ({ val: () => v == null ? null : v, exists: () => v != null });
-    export const getDatabase = () => ({}), ref = (d, p) => ({ p }), set = async () => {}, update = async () => {}, remove = async () => {}, runTransaction = async () => ({ committed: true });
-    export const onDisconnect = () => ({ remove: async () => {}, set: async () => {} });
-    export const get = async (r) => snap(DB[r.p]);
-    export const onValue = (r, f) => { setTimeout(() => f(snap(DB[r.p])), 0); return () => {}; };`
-};
-const signedIn = async (ctx) => {
-  await ctx.route(/gstatic\.com\/firebasejs\//, (r) => r.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" },
-    body: FAKE[new URL(r.request().url()).pathname.split("/").pop()] || "" }));
-  await ctx.route(/script\.google\.com\//, (r) => r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" },
-    body: JSON.stringify({ ok: true, data: [{ id: "budget-sheet-1", name: "SMOKE - Budget", url: "" }] }) }));
-};
 const expect = async (p, fn, what) => { const ok = await p.evaluate(fn); if(!ok) throw new Error("expected " + what); };
 let BASE = "";
 
@@ -78,50 +52,8 @@ let BASE = "";
   const browser = await chromium.launch();
   console.log("Pages");
   await page(browser, "hub opens", "/index.html");
-  const addForm = async (p) => { await p.locator("#projects [data-pid]").first().click(); await p.click('.mtab[data-tab="docs"]'); await p.click("#budgetAdd", { timeout: 8000 }); };
-  await page(browser, "hub: add crew, a new area and a cost to the budget; a failed save keeps the list and doesn't add twice", "/index.html", async (p) => {
-    BUDGET = { info: true, sent: [], fail: true };
-    await addForm(p);
-    await p.fill(".baBox [name=role]", "Boom operator"); await p.fill(".baBox [name=rate]", "lots"); await p.click(".baBox form [type=submit]");
-    await expect(p, () => /number/.test(document.querySelector(".baBox [data-err]").textContent), "a word instead of a rate to be refused");
-    await p.fill(".baBox [name=rate]", "$1,200"); await p.click(".baBox form [type=submit]");
-    await p.click(".baBox [data-k=area]"); await p.fill(".baBox [name=name]", "<b>Drones"); await p.click(".baBox form [type=submit]");
-    await p.fill(".baBox [name=desc]", "Drone hire"); await p.fill(".baBox [name=qty]", "2"); await p.fill(".baBox [name=rate]", "300");
-    await p.click(".baBox [data-save]"); await p.waitForSelector(".baBox .baList li:nth-child(3)");
-    await p.keyboard.press("Escape"); await p.click("#budgetAdd"); await p.waitForSelector(".baBox .baList li:nth-child(3)");
-    BUDGET.fail = false; await p.click(".baBox [data-save]"); await p.waitForSelector(".baBox", { state: "detached" });
-    const [a, b] = BUDGET.sent; if(BUDGET.sent.length !== 2 || JSON.stringify(a) !== JSON.stringify(b)) throw new Error("expected the same items, with the same ids, both times");
-    if(a.crew[0].dept !== "Sound" || a.crew[0].rate !== 1200 || a.areas[0].name !== "<b>Drones" || a.lines[0].area !== a.areas[0].id || a.lines[0].qty !== 2) throw new Error("wrong items: " + JSON.stringify(a));
-    await expect(p, () => /\$1,500 \(it was \$1,000\)/.test(document.getElementById("toastMsg").textContent), "the new and the old total");
-  }, signedIn);
-  await page(browser, "hub: with the older budget script, Add to budget explains and sends nothing", "/index.html", async (p) => {
-    BUDGET = { info: false, sent: [] };
-    await addForm(p); await p.waitForSelector(".baBox [role=alert]");
-    await expect(p, () => /new budget script/.test(document.querySelector(".baBox").textContent), "the reason");
-    if(BUDGET.sent.length) throw new Error("nothing should be sent");
-  }, signedIn);
   await page(browser, "library opens", "/library.html");
   await page(browser, "editor shows the script's scenes", "/editor.html?fileId=f1", (p) => expect(p, () => /SMOKE/.test(document.body.innerText) && /INT\. HOUSE/.test(document.body.innerText), "the script title and scenes"));
-  await page(browser, "editor: a link can't point Camp at another server", "/editor.html?fileId=f1&cloud=" + encodeURIComponent("http://127.0.0.1:9/api"), async (p) => {
-    await expect(p, () => /INT\. HOUSE/.test(document.body.innerText), "the script, from the saved server");
-    await expect(p, () => localStorage.getItem("SCRIPTY_CLOUD_ENDPOINT_V1") === location.origin + "/api", "the saved server address left alone");
-  });
-  await page(browser, "editor: offline in a live session is never called Saved, and the text is offered back", "/editor.html?fileId=f1", async (p) => {
-    const type = (t) => p.evaluate((x) => { const l = document.querySelector('#scriptEditor .line[data-type="action"]'), r = document.createRange(), g = getSelection(); r.selectNodeContents(l); r.collapse(false); g.removeAllRanges(); g.addRange(r); document.execCommand("insertText", false, x); }, t);
-    const kept = () => p.evaluate(() => ({ pill: document.getElementById("saveStateNum").textContent, rec: Object.keys(localStorage).some((k) => k.startsWith("SCRIPTY_UNSYNCED_V1")) }));
-    const want = (k, pill, rec, what) => { if(!pill.test(k.pill) || k.rec !== rec) throw new Error("expected " + what + ", got " + JSON.stringify(k)); };
-    // a teammate saves to Drive; the room is a stand-in that confirms a change only when told to
-    await p.evaluate(() => { const s = window.__scriptyLive._state; s.active = true; s.leader = false; s.fb = { database: { ServerValue: { TIMESTAMP: 0 } } }; s.room = { update: () => new Promise((ok) => { window.__ack = ok; }) }; });
-    await type(" ONE"); await p.waitForTimeout(3200);
-    want(await kept(), /Unsaved/, true, "an unconfirmed change kept on this device");
-    await p.evaluate(() => window.__ack()); await p.waitForTimeout(3000);
-    want(await kept(), /^Saved$/, false, "Saved once the room confirms");
-    await p.context().setOffline(true); await type(" TWO"); await p.waitForTimeout(3200);
-    want(await kept(), /Offline/, true, "Offline, kept on this device");
-    let file = ""; p.on("dialog", (d) => d.accept()); p.on("download", async (d) => { file = fs.readFileSync(await d.path(), "utf8"); });
-    await p.context().setOffline(false); await p.goto(BASE + "/editor.html?fileId=f1"); await p.waitForTimeout(3500);
-    if(!/ONE TWO/.test(file)) throw new Error("expected the offline text offered back as a file");
-  });
   await page(browser, "editor: tag selected words for the breakdown", "/editor.html?fileId=f1", async (p) => {
     await p.evaluate(() => localStorage.clear());
     await expect(p, () => !!document.querySelector('#scriptEditor .line[data-type="action"]') && !!window.CampBdTag, "the script and the tagger");
@@ -175,53 +107,6 @@ let BASE = "";
   // the page must stay responsive (a script that loops forever froze it on every device once, and loaded without an error)
   const alive = (p) => Promise.race([p.evaluate(() => !!document.body), new Promise((_, no) => setTimeout(() => no(new Error("the page stopped responding")), 5000))]);
   await page(browser, "storyboard opens", "/storyboard.html?fileId=f1", async (p) => { await alive(p); });
-  SHOTS = [{ key: "id:s1#1", scene: 1, sceneKey: "id:s1", shot: "1A", desc: "Old words", status: "Planned" }];
-  await page(browser, "storyboard: words typed while Drive is out of reach are kept, retried, and leaving asks first", "/storyboard.html?fileId=f1", async (p) => {
-    let down = true; const sent = [];
-    await p.route(/\/api/, (r) => { const b = r.request().postData() || ""; if(!/sb_editshot/.test(b)) return r.fallback(); sent.push(JSON.parse(b).value); return down ? r.abort() : r.fallback(); });
-    await p.click(".card .cap"); await p.waitForSelector("#fDesc");
-    await p.fill("#fDesc", "Typed on a train"); await p.evaluate(() => document.getElementById("fDesc").blur()); await p.waitForTimeout(1500);
-    await expect(p, () => document.getElementById("fDesc").value === "Typed on a train" && /Not saved yet/.test(document.getElementById("statusMsg").textContent), "the words kept, and said to be unsaved");
-    let asked = 0; p.on("dialog", (d) => { asked++; d.dismiss(); });
-    await p.evaluate(() => { location.href = "/index.html"; }); await p.waitForTimeout(700);
-    if(!asked) throw new Error("expected to be asked before leaving");
-    down = false; await p.waitForTimeout(4500);
-    await expect(p, () => /^Saved/.test(document.getElementById("statusMsg").textContent) && !window.CampSaves.stuck(), "Saved once Drive answers");
-    if(sent[sent.length - 1] !== "Typed on a train") throw new Error("sent: " + JSON.stringify(sent));
-  });
-  SHOTS = ["One", "Two", "Three"].map((d, i) => ({ key: "shot:s1:" + (i + 1), scene: 1, shot: "1" + "ABC"[i], desc: d, status: "Planned" }));
-  await page(browser, "storyboard: deleting a shot leaves the drawings below it on their own shots, and Undo brings it back", "/storyboard.html?fileId=f1", async (p) => {
-    // like the Shot List: keys count down the scene, so taking one out renumbers the rest
-    const renumber = () => SHOTS.forEach((x, i) => { x.key = "shot:s1:" + (i + 1); x.shot = "1" + "ABCD"[i]; });
-    await p.route(/\/api/, (r) => {
-      let q = {}; try{ q = JSON.parse(r.request().postData() || "{}"); }catch(_e){}
-      const at = SHOTS.findIndex((x) => x.key === q.shotKey);
-      if(q.action === "sb_removeshot") SHOTS.splice(at, 1);
-      else if(q.action === "sb_addshot") SHOTS.push({ scene: 1, status: "Planned" });
-      else if(q.action === "sb_editshot"){ SHOTS[at][q.field] = q.value; return r.fulfill({ json: { ok: true } }); }
-      else return r.fallback();
-      renumber(); r.fulfill({ json: answer("shotlistdata") });
-    });
-    const card = (d) => p.locator(".card:not(.addTile)", { hasText: d }), ready = async () => { await p.waitForTimeout(400); await p.waitForFunction(() => !document.body.classList.contains("sbHeld")); await p.waitForTimeout(300); };
-    const drawn = async () => { const out = {}; for(const x of SHOTS) out[x.desc] = !(await card(x.desc).getByText("No sketch yet").count()); return JSON.stringify(out); };
-    await card("Three").locator(".cap .sub").click(); await p.waitForSelector("#drawCanvas"); await p.waitForTimeout(300); await p.keyboard.press("p");
-    const b = await p.locator("#drawCanvas").boundingBox();
-    await p.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.5); await p.mouse.down(); await p.mouse.move(b.x + b.width * 0.8, b.y + b.height * 0.5, { steps: 6 }); await p.mouse.up();
-    await p.waitForTimeout(300); await p.click("#railBack"); await p.waitForTimeout(400);
-    const want = async (w, what) => { const got = await drawn(); if(got !== JSON.stringify(w)) throw new Error("expected " + what + ", got " + got); };
-    await want({ One: false, Two: false, Three: true }, "the drawing on Three");
-    await card("One").hover(); await card("One").locator(".delBtn").click(); await p.getByRole("button", { name: "Delete", exact: true }).last().click(); await ready();
-    await want({ Two: false, Three: true }, "the drawing still on Three");
-    await p.getByRole("button", { name: "Undo", exact: true }).last().click(); await ready();
-    if(SHOTS.map((x) => x.desc).sort().join() !== "One,Three,Two") throw new Error("expected the shot back, got " + JSON.stringify(SHOTS));
-  });
-  SHOTS = [];
-  await page(browser, "pop-ups: a tick list answers with what's ticked, and Cancel answers no", "/library.html", async (p) => {
-    const ask = () => p.evaluate(() => { window.__got = undefined; window.CampUI.pick("Which?", [{ id: "a", label: "A", on: true }, { id: "b", label: "B", on: false }], "Go").then((v) => { window.__got = v; }); });
-    await ask(); await p.uncheck(".campDlgPicks [value=a]"); if(!(await p.isDisabled(".campDlgOk"))) throw new Error("expected the button off with nothing ticked");
-    await p.check(".campDlgPicks [value=b]"); await p.click(".campDlgOk"); await p.waitForTimeout(50); await expect(p, () => JSON.stringify(window.__got) === '["b"]', "only B");
-    await ask(); await p.click(".campDlgNo"); await p.waitForTimeout(50); await expect(p, () => window.__got === false, "false when cancelled");
-  });
   await page(browser, "treatment builds its pages, and Export shows the preview first", "/treatment.html?fileId=f1", async (p) => {
     await expect(p, () => document.querySelectorAll(".navItem").length > 2 && !!document.querySelector("#stage .tpage"), "pages on the stage");
     await p.click("#stage"); await p.keyboard.press("Control+a"); await p.waitForTimeout(200);

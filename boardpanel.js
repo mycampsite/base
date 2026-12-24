@@ -352,7 +352,7 @@ function drawBody(p){
     const list = PP.CAST_TYPES.indexOf(shown) >= 0 || !shown ? PP.CAST_TYPES : [shown].concat(PP.CAST_TYPES);
     return `<select class="bdType" data-ctype="${esc(g.name)}" aria-label="Type for ${esc(g.name)}" title="Cast type (follows through the plan, budget and Sheets)">${shown ? "" : `<option value="" selected>Type…</option>`}${list.map((t) => `<option value="${esc(t)}"${t === shown ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
   };
-  const planHint = S.tab === "cast" && can && !ctypes && PP ? `<div class="bdPlanHint">Start the shoot plan on the Schedule tab to set cast types here.</div>` : "";
+  const planHint = S.tab === "cast" && can && !ctypes && PP ? `<div class="bdPlanHint">Start the shoot plan (Production › Plan) to set cast types here.</div>` : "";
   box.innerHTML = planHint + favHtml + vis.map((g) => {
     const key = S.tab + "|" + g.name, shut = !!S.closed[key];
     const done = g.cards.find((c) => c.done);
