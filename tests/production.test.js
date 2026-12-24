@@ -486,5 +486,72 @@ test("banner: kept, takes no time even if minutes are given", () => {
   assert.deepStrictEqual(n.days[0].extras[0].k, "banner"); assert.strictEqual(n.days[0].extras[0].min, 0); assert.strictEqual(n.days[0].extras[0].label, "Farmhouse interiors");
 });
 
+/* ---------- two people planning at once ---------- */
+const teamPlan = () => P.normalize({ scriptId: "doc", settings: { days: 3, start: "2027-02-01", maxEighths: 40 }, days: [
+  { id: "d1", scenes: ["a", "b"] }, { id: "d2", scenes: ["c"], extras: [{ id: "x1", k: "move", min: 30 }] }, { id: "d3", scenes: ["d"] } ], castType: [{ name: "ANA", t: "Lead" }] });
+const copy = (x) => JSON.parse(JSON.stringify(x)), sheet = (plan) => plan.days.map((d) => d.scenes);
+
+test("two edits from the same starting point are both kept", () => {
+  const base = teamPlan(), mine = copy(base), theirs = copy(base);
+  mine.settings.maxEighths = 32; mine.days[1].call = "05:30"; mine.castType.push({ name: "BO", t: "Supporting" });
+  theirs.settings.start = "2027-03-01"; theirs.days[1].extras[0].min = 45; theirs.days[2].where = { name: "Quarry" }; theirs.castType.push({ name: "CY", t: "Supporting" });
+  const out = P.mergePlans(base, mine, theirs);
+  assert.strictEqual(out.settings.maxEighths, 32); assert.strictEqual(out.settings.start, "2027-03-01");
+  assert.strictEqual(out.days[1].call, "05:30"); assert.strictEqual(out.days[1].extras[0].min, 45);
+  assert.strictEqual(out.days[2].where.name, "Quarry");
+  assert.deepStrictEqual(out.castType.map((c) => c.name).sort(), ["ANA", "BO", "CY"]);
+});
+test("the same field changed by both: the later save wins, and nothing else moves", () => {
+  const base = teamPlan(), mine = copy(base), theirs = copy(base);
+  mine.settings.maxEighths = 24; theirs.settings.maxEighths = 48; theirs.settings.maxHours = 9;
+  const out = P.mergePlans(base, mine, theirs);
+  assert.strictEqual(out.settings.maxEighths, 24); assert.strictEqual(out.settings.maxHours, 9);
+});
+test("scenes moved by both: every scene stays on exactly one day", () => {
+  const base = teamPlan();
+  const mine = P.moveSceneIn(copy(base), "a", 1, -1).plan, theirs = P.moveSceneIn(copy(base), "d", 0, -1).plan;
+  assert.deepStrictEqual(sheet(P.mergePlans(base, mine, theirs)).map((l) => l.slice().sort()), [["b", "d"], ["a", "c"], []]);
+  // the same scene, two different days: where I put it
+  const clash = P.mergePlans(base, P.moveSceneIn(copy(base), "a", 1, -1).plan, P.moveSceneIn(copy(base), "a", 2, -1).plan);
+  assert.deepStrictEqual(sheet(clash).map((l) => l.slice().sort()), [["b"], ["a", "c"], ["d"]]);
+});
+test("a day added by a teammate survives my edit, and the day count follows", () => {
+  const base = teamPlan(), theirs = P.resizeDays(copy(base), 4).plan, mine = copy(base);
+  mine.days[0].call = "06:00";
+  const out = P.mergePlans(base, mine, theirs);
+  assert.strictEqual(out.days.length, 4); assert.strictEqual(out.settings.days, 4); assert.strictEqual(out.days[0].call, "06:00");
+});
+test("removing a day doesn't lose a scene a teammate just put there", () => {
+  const base = P.moveSceneIn(teamPlan(), "d", -1).plan;   // day 3 is empty
+  const mine = P.resizeDays(copy(base), 2).plan, theirs = P.moveSceneIn(copy(base), "d", 2, -1).plan;
+  assert.deepStrictEqual(sheet(P.mergePlans(base, mine, theirs)), [["a", "b"], ["c"], ["d"]]);
+});
+test("starting cases: nothing stored yet, both starting a plan, and a switch of script", () => {
+  const base = teamPlan(), mine = copy(base); mine.settings.maxHours = 9;
+  assert.strictEqual(P.mergePlans(null, mine, null), mine);
+  assert.strictEqual(P.mergePlans(base, mine, null), mine);
+  assert.deepStrictEqual(sheet(P.mergePlans(null, P.normalize({ days: [{ scenes: ["z"] }] }), base)), sheet(base), "the plan already there stands");
+  const other = P.normalize({ scriptId: "doc2", days: [{ scenes: ["q"] }] });
+  assert.strictEqual(P.mergePlans(base, other, copy(base)), other);
+});
+test("merging changes nothing when only one person edited", () => {
+  const base = teamPlan(), mine = P.moveSceneIn(copy(base), "a", 2, 0).plan;
+  assert.strictEqual(P.histKey(P.mergePlans(base, mine, copy(base))), P.histKey(P.normalize(mine)));
+  assert.strictEqual(P.histKey(P.mergePlans(base, copy(base), mine)), P.histKey(P.normalize(mine)));
+});
+test("undo and redo take back my change and leave a teammate's alone", () => {
+  const h = P.histNew(); let plan = teamPlan();
+  P.histRemember(h, plan, 1000);
+  plan = P.moveSceneIn(plan, "a", 1, -1).plan; P.histSaved(h, plan);
+  plan = copy(plan); plan.settings.start = "2027-03-01"; plan.days[2].call = "04:45";      // Sam, meanwhile
+  const back = P.histStep(h, plan, true);
+  assert.deepStrictEqual(sheet(back), [["a", "b"], ["c"], ["d"]]);
+  assert.strictEqual(back.settings.start, "2027-03-01"); assert.strictEqual(back.days[2].call, "04:45");
+  const again = copy(back); again.settings.maxHours = 9;
+  const fwd = P.histStep(h, again, false);
+  assert.deepStrictEqual(sheet(fwd), [["b"], ["c", "a"], ["d"]]);
+  assert.strictEqual(fwd.settings.start, "2027-03-01"); assert.strictEqual(fwd.settings.maxHours, 9);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if(failed) process.exit(1);

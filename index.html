@@ -4,9 +4,9 @@
 <meta name="camp-build" content="__BUILD__">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="ui.css?v=2">
 <script src="signin.js" defer></script>
-<script src="ui.js" defer></script>
+<script src="ui.js?v=2" defer></script>
 <title>Hub - Camp</title>
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -312,6 +312,27 @@
   .drow .acts{ display:flex; gap:6px; flex:0 0 auto; align-items:center; }
   .box .err{ min-height:18px; margin-top:10px; font-size:12.5px; color:var(--err); }
   .acts2{ display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+  /* Restore from a backup: the list of what the file would change */
+  .box.rsBox{ width:min(620px,100%); max-height:calc(100dvh - 32px); display:flex; flex-direction:column; }
+  .rsBox > p{ flex:0 0 auto; }
+  .rsBox .rsNote{ color:#f1c76b; margin-top:-6px; }
+  .rsList{ flex:1 1 auto; min-height:80px; overflow:auto; border:1px solid var(--uiBorder); border-radius:10px; padding:4px 6px; overscroll-behavior:contain; }
+  .rsGroup{ font-size:11.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:rgba(255,255,255,.5); padding:10px 6px 4px; }
+  .rsRow{ display:flex; gap:10px; align-items:flex-start; padding:8px 6px; border-radius:7px; cursor:pointer; margin:0; }
+  .rsRow:hover{ background:rgba(255,255,255,.06); }
+  .rsRow.off{ cursor:default; }
+  .rsRow.off:hover{ background:transparent; }
+  .rsRow input{ width:16px; height:16px; margin:2px 0 0; flex:0 0 auto; accent-color:#ececf0; cursor:pointer; }
+  .rsRow input:disabled{ visibility:hidden; }
+  .rsRow span{ min-width:0; }
+  .rsRow b{ font-size:13.5px; }
+  .rsRow.off b{ color:rgba(255,255,255,.62); }
+  .rsTag{ font-style:normal; font-size:11.5px; margin-left:8px; padding:1px 8px; border-radius:999px; border:1px solid var(--uiBorder); color:rgba(255,255,255,.62); white-space:nowrap; }
+  .rsTag.diff{ color:#111; background:#f1c76b; border-color:#f1c76b; }
+  .rsRow small{ display:block; margin-top:3px; font-size:12.5px; line-height:1.4; color:rgba(255,255,255,.62); }
+  .rsRow small.rsWarn{ color:#f1c76b; }
+  .rsBox .rsFoot{ margin:10px 0 0; }
+  .rsBox .rsFoot:empty{ display:none; }
 
   /* Draft preview viewer */
   .viewer{ width:min(1000px,100%); height:min(92vh,100%); display:flex; flex-direction:column; background:#1a1b1f; border:1px solid rgba(255,255,255,.16); border-radius:14px; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,.6); }
@@ -379,7 +400,7 @@
     .srow .acts .btn{ height:36px; padding:0 14px; }
     .srow .vLong{ display:none; } .srow .vShort{ display:inline; }
     .listHead{ flex-wrap:nowrap; align-items:center; }
-    .emptyBox .btn .lbl{ display:inline; }
+    .emptyBox .btn .lbl, #budgetAdd .lbl{ display:inline; }
     .drafts{ margin-left:8px; }
     .drow{ flex-wrap:wrap; }
     .drow .acts{ width:100%; justify-content:flex-end; }
@@ -408,7 +429,7 @@
        scrolling box under a tall fixed header. The section tabs stay pinned at the top. */
     .main{ overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
     .main #projectView{ flex:none !important; min-height:auto !important; }
-    .main #listPane, .main #boardPane, .main #layoutsPane, .main #prodPane, .main #boardPane .bdBody{ flex:none; min-height:auto; overflow:visible; }
+    .main #listPane, .main #boardPane, .main #layoutsPane, .main #ideasPane, .main #prodPane, .main #boardPane .bdBody{ flex:none; min-height:auto; overflow:visible; }
     .main #prodPane #ctl, .main #prodPane #bdctl{ flex:none; min-height:auto; }
     .main #prodPane .bdBody{ flex:none; min-height:auto; overflow:visible; }
     .main #prodPane .ctlBody{ flex:none; min-height:auto; overflow:visible; }
@@ -478,6 +499,7 @@
         <a id="folder" class="btn" target="_blank" rel="noopener" title="Open the project's Drive folder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lbl">Drive folder</span></a>
       </div>
       <div class="mtabs" role="tablist" aria-label="Project sections">
+        <button class="mtab" type="button" role="tab" data-tab="ideas" title="Notes, pictures and links before there's a script"><svg></svg>Ideas</button>
         <button class="mtab" type="button" role="tab" data-tab="scripts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>Scripts<span class="n" id="nScripts"></span></button>
         <button class="mtab" type="button" role="tab" data-tab="treatment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M3 15l5-5 4 4 3-3 6 6"/></svg>Treatment</button>
         <button class="mtab" type="button" role="tab" data-tab="storyboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l2.2-4h3l-2 4M9 8l2-4h3l-2 4M15 8l2-4h3l-2 4"/><rect x="3" y="8" width="18" height="12" rx="1.5"/></svg>Storyboard</button>
@@ -490,6 +512,8 @@
 
       <div id="listPane"></div>
 
+      <div id="ideasPane" class="hidden"></div>
+
       <div id="layoutsPane" class="hidden"></div>
 
       <div id="boardPane" class="hidden"></div>
@@ -500,6 +524,7 @@
           <div class="actions">
             <button id="syncBtn" class="btn hidden" type="button" title="Sync: writes the plan to your Google Sheets (Schedule, Day Out of Days, Budget, call sheets). To only re-read the latest script and shots, use Refresh in the Schedule tab."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg><span class="lbl">Sync</span></button>
             <button id="createDocs" class="btn hidden" type="button" title="Build a budget, schedule, shot list or crew docs from the script"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Create</span></button>
+            <button id="budgetAdd" class="btn hidden" type="button" title="Add crew, a cost or a new area to this budget"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Add to budget</span></button>
             <button id="viewToggle" class="btn hidden" type="button" title="Switch between cards and the Sheet's grid" aria-label="Show the grid"><svg class="vtGrid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg><svg class="vtCards" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></svg><span class="lbl">Grid</span></button>
             <a id="open" class="btn hidden" target="_blank" rel="noopener" title="Open in Google Sheets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg><span class="lbl">Open in Sheets</span></a>
             <button id="sheetMenu" class="btn primary" type="button" aria-haspopup="menu" aria-label="Sheet options" title="Sheet options: toolbar, dark view, downloads, shortcuts"><span class="lbl">Sheet</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -548,20 +573,25 @@ try { var s0 = JSON.parse(localStorage.getItem("Camp_HUB_SESSION_V1") || "null")
 </script>
 
 <script src="breakdown.js" defer></script>
-<script src="production.js?v=6" defer></script>
+<script src="production.js?v=7" defer></script>
 <script src="shottime.js?v=3" defer></script>
 <script src="elements.js?v=7" defer></script>
-<script src="prodpanel.js?v=16" defer></script>
+<script src="prodpanel.js?v=17" defer></script>
 <script src="bdpanel.js?v=23" defer></script>
-<script src="board.js?v=2" defer></script>
-<script src="boardpanel.js?v=3" defer></script>
+<script src="board.js?v=3" defer></script>
+<script src="boardpanel.js?v=5" defer></script>
 <script src="layouts.js?v=4" defer></script>
+<script src="ideas.js?v=1" defer></script>
+<script src="ideaspanel.js?v=1" defer></script>
 <script src="docscards.js?v=4" defer></script>
+<script src="budgetadd.js?v=1" defer></script>
 <script src="calendar.js?v=2" defer></script>
+<script src="backup.js?v=2" defer></script>
+<script src="restore.js?v=1" defer></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithPopup, signInWithCredential, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getDatabase, ref, onValue, set, update, remove, onDisconnect } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getDatabase, ref, onValue, set, update, remove, onDisconnect, runTransaction, get } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const firebaseConfig = {
   apiKey: "__API_KEY__",
@@ -582,7 +612,7 @@ const ERRORS = {
   INTERNAL: "Something went wrong on the server. Try again."
 };
 const NEW_ACTIONS = ["renameProject", "archiveProject", "setProjectStatus", "unlinkScript", "clearRoomData", "deleteProject"];
-const TABS = ["scripts", "treatment", "storyboard", "breakdown", "schedule", "docs", "layouts", "board"];
+const TABS = ["ideas", "scripts", "treatment", "storyboard", "breakdown", "schedule", "docs", "layouts", "board"];
 // Breakdown, Schedule and Docs share the one production pane; each shows its own part of it
 const PROD_TABS = ["breakdown", "schedule", "docs"];
 const isProdTab = t => PROD_TABS.includes(t);
@@ -656,6 +686,7 @@ function moveSheet(pid, fromId, toId, after) {
 }
 // One icon set: same size, same line style, one glyph per area (used on the tabs and on the rows)
 const GLYPH = {
+  ideas: `<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.1 1.3 1.2 2.1h5.2c.1-.8.5-1.5 1.2-2.1A6 6 0 0 0 12 3z"/>`,
   scripts: `<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>`,
   storyboard: `<rect x="3" y="4" width="8" height="6" rx="1"/><rect x="13" y="4" width="8" height="6" rx="1"/><rect x="3" y="13" width="8" height="6" rx="1"/><rect x="13" y="13" width="8" height="6" rx="1"/>`,
   treatment: `<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M3 15l5-5 4 4 3-3 6 6"/>`,
@@ -725,7 +756,7 @@ window.addEventListener("camp:bd-nav", () => saveLast(true));
 // connection drops (onDisconnect). Other pages (script, treatment, storyboard) write the same place through camp-core.js.
 // ⚠ needs the presence rule (projects/$pid/presence/$uid). Without it the writes are refused and nobody shows; nothing else breaks.
 const PRES = { tab: Math.random().toString(36).slice(2, 10), last: "", pid: null, ref: null, unsub: null, data: {}, timer: 0, connected: false, off: false };
-const TAB_NAMES = { scripts: "Scripts", treatment: "Treatment", storyboard: "Storyboard", breakdown: "Breakdown", schedule: "Schedule", docs: "Docs", layouts: "Layouts", board: "Board" };
+const TAB_NAMES = { ideas: "Ideas", scripts: "Scripts", treatment: "Treatment", storyboard: "Storyboard", breakdown: "Breakdown", schedule: "Schedule", docs: "Docs", layouts: "Layouts", board: "Board" };
 function presArea() {
   const t = TAB_NAMES[current.tab] || "Hub";
   if (current.tab === "breakdown") { const v = bdView(); return "Breakdown › " + (v ? v.charAt(0).toUpperCase() + v.slice(1) : "Sheets"); }
@@ -1306,14 +1337,16 @@ function renderBody() {
   if (lastShownTab !== current.tab) { lastShownTab = current.tab; const at = document.querySelector(".mtab.on"), row = at && at.parentElement;
     if (at && row && window.matchMedia("(max-width:760px)").matches) { const l = at.offsetLeft - row.offsetLeft, r = l + at.offsetWidth; if (l < row.scrollLeft || r > row.scrollLeft + row.clientWidth) row.scrollLeft = Math.max(0, l - (row.clientWidth - at.offsetWidth) / 2); } }
 
-  const prod = isProdTab(current.tab), board = current.tab === "board", lay = current.tab === "layouts";
-  $("listPane").classList.toggle("hidden", prod || board || lay);
+  const prod = isProdTab(current.tab), board = current.tab === "board", lay = current.tab === "layouts", ideas = current.tab === "ideas";
+  $("listPane").classList.toggle("hidden", prod || board || lay || ideas);
+  $("ideasPane").classList.toggle("hidden", !ideas);
   $("prodPane").classList.toggle("hidden", !prod);
   $("boardPane").classList.toggle("hidden", !board);
   $("layoutsPane").classList.toggle("hidden", !lay);
   if (prod) { pickKey(); $("prodPane").dataset.tab = current.tab; renderTabs(); showFrame(); try { window.CampProdPanel && window.CampProdPanel.render(current.pid); } catch (e) { console.error(e); } }
   else if (board) { try { window.CampBoard && window.CampBoard.render && window.CampBoard.render(current.pid); } catch (e) { console.error(e); } }
   else if (lay) { try { window.CampLayouts && window.CampLayouts.render(current.pid); } catch (e) { console.error(e); } }
+  else if (ideas) { try { window.CampIdeas && window.CampIdeas.render && window.CampIdeas.render(current.pid); } catch (e) { console.error(e); } }
   else renderList(p);
   try { window.CampCalendar && window.CampCalendar.refresh(current.pid); } catch (_e) {}
 }
@@ -1325,7 +1358,7 @@ const TOOL = {
 };
 const HINT = {
   scripts: "",
-  storyboard: "Each script has its own storyboard, built from its Shot List.",
+  storyboard: "Start a storyboard on its own, or from a script. Either way it stays linked to its script.",
   treatment: "Each script has its own treatment deck, built from the screenplay."
 };
 // Does this script have its storyboard / treatment yet? (Scripts tab: every script counts.)
@@ -1333,13 +1366,14 @@ const hasPart = (id, tab) => { const f = RIP.files && RIP.files[id]; return tab 
 function renderList(p) {
   const pane = $("listPane"), tab = current.tab, ids = scriptIds(p), owner = isOwner(p), role = myRole(p), canEdit = role !== "viewer";
   const NOUN = { scripts: "script", storyboard: "storyboard", treatment: "treatment" }[tab];
-  // Storyboards need a Shot List export (owner only); treatments can be started by editors too
-  const canNew = tab === "storyboard" ? owner : tab === "treatment" ? canEdit : owner;
+  // A storyboard no longer waits for a Shot List export, so editors can start one for a script that's already here
+  // (a brand-new blank one also makes and links a script, which is the owner's to do); treatments likewise
+  const canNew = tab === "storyboard" ? (owner || canEdit) : tab === "treatment" ? canEdit : owner;
   const linkB = (tab === "scripts" && owner) ? `<button class="btn" type="button" data-act="link" title="Add a script from your library to this project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span class="lbl">Link script</span></button>` : "";
   const newBtn = cls => `<button class="btn ${cls}" type="button" data-act="blank"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">New ${NOUN}</span></button>`;
   if (!ids.length) {
     pane.innerHTML = `<div class="emptyBox"><b>No ${NOUN} in this project yet</b><p>${owner
-      ? (tab === "scripts" ? "Start a blank script, or link one from your library." : "Start a blank " + NOUN + " (it makes a blank script to go with it), or link a script you've already written on the Scripts tab.")
+      ? (tab === "scripts" ? "Start a blank script, or link one from your library." : tab === "storyboard" ? "Start a blank storyboard. You don't need a script first: add scenes and draw, and write or link the script whenever you like." : "Start a blank " + NOUN + " (it makes a blank script to go with it), or link a script you've already written on the Scripts tab.")
       : "The owner hasn't added one yet."}</p>${owner ? `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">${newBtn("primary")}${linkB}</div>` : ""}</div>`;
     wireList(pane); return;
   }
@@ -1487,6 +1521,7 @@ function showFrame() {
     if (l) l.textContent = hasDocs ? "Docs" : "Create"; $("createDocs").title = hasDocs ? "Add or update production docs (keeps what you've typed)" : "Build a budget, schedule, shot list or crew docs from the script"; }
   $("open").classList.toggle("hidden", !s);
   $("sheetMenu").classList.toggle("hidden", !s);
+  $("budgetAdd").classList.toggle("hidden", !(s && p && isOwner(p) && /budget/i.test(s.name || "")));
   $("budgetHint").classList.toggle("hidden", !s || !/budget/i.test(s.name || "") || lsGet(HINT_KEY) === "1");
   $("empty").classList.toggle("hidden", !!s || pseudo);
   $("prodPane").classList.remove("cards"); $("viewToggle").classList.add("hidden");
@@ -1683,14 +1718,14 @@ $("newProject").onclick = e => run(e.currentTarget, async () => {
 const newUid = () => (crypto && crypto.randomUUID) ? crypto.randomUUID() : ("p" + Date.now() + "_" + Math.random().toString(16).slice(2));
 const lineId = () => "l_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(2, 6);
 // Same blank document the editor starts from, saved straight to the script cloud so it has a file id to link
-async function createBlankScript(pid, title) {
+async function createBlankScript(pid, title, lines) {
   const now = new Date().toISOString(), room = newUid();
   const doc = {
     version: 2, template: "A4_AU", baselineCal: 1, fontStack: '"Courier Prime","Courier New",Courier,monospace', fontSizePt: 12,
     title: { title, writtenby: (me && me.displayName) || "", name: "", contact: "" },
     meta: { rev: 1, pid: room, fileId: "", createdAt: now, updatedAt: now },
     pageSettings: { sceneNumbers: false, boldSceneHeadings: false, underlineSceneHeadings: false, pageSize: "letter" },
-    lines: [{ id: lineId(), type: "action", runs: [{ t: "", b: false, i: false, u: false, s: false, c: false }] }]
+    lines: (Array.isArray(lines) && lines.length) ? lines : [{ id: lineId(), type: "action", runs: [{ t: "", b: false, i: false, u: false, s: false, c: false }] }]
   };
   let res = await ripPost({ action: "save", fileId: "", pid: room, name: title, doc }, true);
   if (res && res.auth === false) { await unlockCamp(); res = await ripPost({ action: "save", fileId: "", pid: room, name: title, doc }); }
@@ -1711,8 +1746,10 @@ function startBlank(kind, btn) {
     const p = projects[current.pid]; if (!p) return;
     const n = scriptIds(p).length;
     const v = await dialog({ title: "New " + (kind === "scripts" ? "script" : kind), ok: "Create",
-      text: kind === "scripts" ? "A blank script in this project. Its storyboard and treatment come with it." : "Storyboards and treatments belong to a script, so this also makes a blank script for it, linked to this project.",
-      fields: [{ name: "title", label: "Title", value: n ? "" : p.name, placeholder: "Untitled script" }] });
+      text: kind === "scripts" ? "A blank script in this project. Its storyboard and treatment come with it."
+        : kind === "storyboard" ? "A blank storyboard: add scenes and draw straight away. An empty script is kept with it under the same title, so whatever you write later links up by itself."
+        : "Storyboards and treatments belong to a script, so this also makes a blank script for it, linked to this project.",
+      fields: [{ name: "title", label: "Title", value: n ? "" : p.name, placeholder: kind === "storyboard" ? "Untitled storyboard" : "Untitled script" }] });
     if (!v) return;
     toast("Making it…", "ok", 30000);
     const id = await createBlankScript(current.pid, v.title);
@@ -1726,13 +1763,19 @@ function newPart(kind, btn) {
   return run(btn, async () => {
     const p = projects[current.pid]; if (!p) return;
     const free = scriptIds(p).filter(id => RIP.files && RIP.files[id] && !hasPart(id, kind)).sort((a, b) => scriptTitle(a).localeCompare(scriptTitle(b)));
-    if (!free.length) return startBlank(kind, btn);
+    const sb = kind === "storyboard", owner = isOwner(p);
+    if (!free.length) {
+      if (sb && !owner) { toast("Every script here already has its storyboard. A brand-new blank one is the owner's to start.", "err"); return; }
+      return startBlank(kind, btn);
+    }
+    const scripts = free.map(id => ({ value: id, label: sb ? "From the script “" + scriptTitle(id) + "”" : scriptTitle(id) }));
+    const blank = { value: "__blank", label: sb ? "Blank storyboard (no script needed)" : "A new blank script…" };
     const v = await dialog({ title: "New " + kind, ok: "Start " + kind,
-      text: kind === "storyboard" ? "A storyboard is drawn from a script's Shot List. Pick the script, or start a blank one." : "A treatment deck is built from a script. Pick the script, or start a blank one.",
-      fields: [{ name: "id", label: "For which script", check: () => "", options: free.map(id => ({ value: id, label: scriptTitle(id) })).concat([{ value: "__blank", label: "A new blank script…" }]) }] });
+      text: sb ? "Start blank and add your own scenes, or start from a script in this project." + (owner ? " From a script, its scenes are set up for you." : "") : "A treatment deck is built from a script. Pick the script, or start a blank one.",
+      fields: [{ name: "id", label: sb ? "Start" : "For which script", check: () => "", options: sb ? (owner ? [blank] : []).concat(scripts) : scripts.concat([blank]) }] });
     if (!v) return;
     if (v.id === "__blank") return startBlank(kind, btn);
-    if (kind === "storyboard") {
+    if (sb && owner) {   // building the Shot List from the script is the owner's; anyone else starts the board with a scene of their own
       toast("Setting up the storyboard from the shot list… this can take a minute.", "ok", 240000);
       await exportDoc("shotlist", v.id);
     }
@@ -1823,7 +1866,14 @@ function linkScript(btn) {
 
 // ---------- create production docs (built by Camp's script cloud into this project's Drive folder) ----------
 const DOCS = { budget: "Budget", schedule: "Schedule", shotlist: "Shot list", productiondocs: "Directory" };
-async function exportDoc(kind, fileId, retried) {
+let budgetBusy = false;   // one budget update at a time on this page: Sync and "Add to budget" write the same Sheet
+async function exportDoc(kind, fileId, retried, extra) {
+  if (kind !== "budget" || retried) return sendExport(kind, fileId, retried, extra);
+  if (budgetBusy) throw new Error("The budget is already being updated. Try again when it's done.");
+  budgetBusy = true;
+  try { return await sendExport(kind, fileId, retried, extra); } finally { budgetBusy = false; }
+}
+async function sendExport(kind, fileId, retried, extra) {
   if (!RIP.ep) RIP.ep = await CampEndpoint();
   if (!RIP.ep) throw new Error("The script cloud isn't set up on this device. Open the Script library once to set it up.");
   const p = projects[current.pid]; let tz = "";
@@ -1847,7 +1897,7 @@ async function exportDoc(kind, fileId, retried) {
       // The Production plan travels with every export, so the schedule and budget follow the panel
       body: JSON.stringify({ key: lsGet(KEY_KEY) || "", ...(await tokObj()), action: kind, fileId, folderId: p.folderId, tz, plan: (p && p.production && p.production.scriptId === fileId) ? Object.assign({}, p.production, { versions: undefined }) : null, breakdown,
         // call / shoot / wrap per scene, the meal and company moves, worked out in the hub (the Schedule sheet lays them out)
-        times, shotMins, castNos }) });
+        times, shotMins, castNos, ...(extra || {}) }) });
     res = await r.json();
   } catch (err) {
     throw new Error(err && err.name === "AbortError" ? "Google took too long. Try again: it may be half made, and trying again finishes it." : "Couldn't reach the script cloud.");
@@ -1855,7 +1905,7 @@ async function exportDoc(kind, fileId, retried) {
   if (res && res.auth === false) {
     if (retried) throw new Error("Your Google account isn’t on Camp’s list for scripts.");
     await unlockCamp();
-    return exportDoc(kind, fileId, true);
+    return exportDoc(kind, fileId, true, extra);
   }
   if (!res || res.ok !== true) throw new Error(String((res && res.error) || "Couldn't make it."));
   return res;
@@ -1911,6 +1961,18 @@ async function setupStoryboard(id, btn) {
   });
 }
 $("createDocs").onclick = e => createDocsFlow(e.currentTarget);
+// "Add to budget": crew, costs and new areas, saved with a normal budget update so nothing typed in the Sheet is lost
+$("budgetAdd").onclick = () => {
+  const p = projects[current.pid], s = currentSheet(), pid = current.pid; if (!p || !s || !window.CampBudgetAdd) return;
+  window.CampBudgetAdd.open({ sheetId: s.id, scriptIds: scriptIds(p), get: params => ripGet(params, 45000),
+    save: (fileId, budgetAdd) => { if (current.pid !== pid) throw new Error("Open the project again first."); return exportDoc("budget", fileId, false, { budgetAdd }); },
+    done: res => {
+      const n = v => "$" + Math.round(v).toLocaleString("en-AU");
+      toast("Added. The budget total is " + (res.totalBefore != null && Math.round(res.totalBefore) !== Math.round(res.grandTotal) ? "now " + n(res.grandTotal) + " (it was " + n(res.totalBefore) + ")." : n(res.grandTotal) + "."), "ok", 12000);
+      if (window.CampDocCards) window.CampDocCards.clear(s.id);
+      reloadSheet(); if (current.key === s.id) showFrame();
+    } });
+};
 
 // ---------- project panel: search, sort, favourites, recents, drag to rearrange, quick switcher ----------
 const PREF_KEY = "Camp_HUB_PREFS_V1";
@@ -2051,6 +2113,8 @@ function openMenu(pid, anchor) {
   m.innerHTML = `<div class="mh">${esc(p.name)}</div><button data-a="open">Open</button><button data-a="fav">${fav ? "Remove from favourites" : "Add to favourites"}</button>
     <div class="mh">Colour</div><div class="cwrap">${COLORS.map(c => `<button class="cdotbtn${cur === c ? " on" : ""}" data-c="${c}" style="background:${c}" aria-label="Colour"></button>`).join("")}<button class="cdotbtn none${!cur ? " on" : ""}" data-c="" aria-label="No colour">✕</button></div>
     <div class="sep"></div><button data-a="up">Move up</button><button data-a="down">Move down</button>` +
+    (myRole(p) !== "viewer" ? `<div class="sep"></div><button data-a="backup">Download backup…</button>` : "") +
+    (owner ? `<button data-a="restore">Restore from a backup…</button>` : "") +
     (owner ? `<div class="sep"></div><div class="mh">Status</div><div class="cwrap">${STATUSES.map(s => `<button class="chipbtn${(p.status || "") === s ? " on" : ""}" data-s="${s}">${s || "None"}</button>`).join("")}</div>
       <button data-a="members">Members & invites…</button><button data-a="rename">Rename…</button><button data-a="archive">${p.archived ? "Restore from archive" : "Archive"}</button>${p.archived ? `<button data-a="delproj" style="color:var(--danger,#c0392b)">Delete project…</button>` : ""}` : "");
   document.body.appendChild(m);
@@ -2063,6 +2127,8 @@ function openMenu(pid, anchor) {
     const a = b.dataset.a; closeMenu();
     if (a === "open") openProject(pid);
     else if (a === "fav") toggleFav(pid); else if (a === "up") nudgeProject(pid, -1); else if (a === "down") nudgeProject(pid, 1);
+    else if (a === "backup") backupProject(pid);
+    else if (a === "restore") restoreProject(pid);
     else if (a === "members") { openProject(pid); openMembers(); }
     else if (a === "rename") renameProject(pid); else if (a === "archive") archiveProject(pid); else if (a === "delproj") deleteProject(pid);
   };
@@ -2175,6 +2241,132 @@ async function renameProject(pid) {
   if (!v || v.name === p.name) return;
   try { await api("renameProject", { pid, name: v.name }); toast("Renamed.", "ok"); } catch (e) { toast(e.message); }
 }
+// One file with everything Camp keeps about the project (backup.js). Only reads: nothing in the project changes.
+let backingUp = false;
+async function backupProject(pid) {
+  if (backingUp || !window.CampBackup) return;
+  const name = (projects[pid] || {}).name || "this project";
+  if (navigator.onLine === false) { toast("You're offline. A backup needs a connection, so it holds everyone's latest work."); return; }
+  if (!(await confirmDlg("Download a backup of “" + name + "”?", "You get one file with the scripts, treatments, shot lists, storyboard drawings, schedule, breakdown, layouts, calendar and ideas as they are now. Pictures and Google Sheets stay in Drive and aren't in the file. Nothing in the project changes.", "Download", false))) return;
+  backingUp = true;
+  try {
+    const b = await window.CampBackup.collect(pid, {
+      project: async () => (await get(ref(db, "projects/" + pid))).val(),
+      load: (action, fileId) => ripGet({ action, fileId }, 60000),
+      access: fileId => api("roomAccess", { fileId }).catch(() => {}),   // as the storyboard does before it reads
+      room: async key => (await get(ref(db, "rooms/" + key + "/storyboard"))).val()
+    }, { titleOf: id => (RIP.files && RIP.files[id] ? scriptTitle(id) : ""), onStep: t => toast(t, "ok", 90000) });
+    window.CampBackup.download(b);
+    const has = window.CampBackup.summary(b);
+    if (!b.missing.length) toast("Backup downloaded: " + has + ".", "ok", 9000);
+    else { toast("Backup downloaded, but it's incomplete.", "err"); await confirmDlg("The backup is incomplete", "It has " + has + ", but these couldn't be read: " + b.missing.map(m => m.what).join("; ") + ". They may still be fine in Camp. Try again in a minute.", "OK", false); }
+  } catch (e) { toast("No backup was made: " + ((e && e.message) || e)); }
+  finally { backingUp = false; }
+}
+// Restore from a backup (restore.js). The file is compared with the project first, and only what gets ticked is put back.
+// Just before writing, the project is read again and that copy is downloaded: restoring it undoes the restore.
+let restoring = false, clockAhead = 0, clockWatch = null;
+const restoreLock = Math.random().toString(36).slice(2, 12);   // this tab's name on a storyboard's lock (the same lock storyboard.html takes)
+const pickFile = () => new Promise(done => {
+  const i = document.createElement("input"); i.type = "file"; i.accept = ".json,application/json"; i.style.display = "none";
+  i.onchange = () => { done((i.files && i.files[0]) || null); i.remove(); };
+  i.addEventListener("cancel", () => { done(null); i.remove(); });
+  document.body.appendChild(i); i.click();
+});
+async function restoreProject(pid) {
+  const R = window.CampRestore, p = projects[pid];
+  if (!R || !window.CampBackup || !p || !isOwner(p)) return;
+  const file = await pickFile();   // asked for first, while the click that opened the menu still counts
+  if (!file) return;
+  if (restoring) { toast("A restore is already running."); return; }
+  if (navigator.onLine === false) { toast("You're offline. A restore needs a connection, so it sees everyone's latest work."); return; }
+  restoring = true;
+  if (!clockWatch) try { clockWatch = onValue(ref(db, ".info/serverTimeOffset"), s => { clockAhead = Number(s.val()) || 0; }, () => {}); } catch (_e) {}
+  const name = p.name || "this project", busy = t => toast(t, "ok", 90000);
+  try {
+    busy("Reading the file…");
+    const f = R.read(await file.text());
+    let backup = f.backup;
+    if (f.type === "database") {   // a nightly file holds every project: take this one, or ask which
+      const all = R.projectsIn(f.db);
+      let from = all.find(x => x.pid === pid) || (all.length === 1 ? all[0] : null);
+      if (!from) {
+        if (!all.length) throw new Error("That file has no projects in it.");
+        $("toast").classList.remove("show");
+        const v = await dialog({ title: "Which project in the file?", text: "This nightly file doesn't have “" + name + "” under the same id. Choose the project in it to restore from.", fields: [{ name: "pid", label: "Project in the file", options: all.map(x => ({ value: x.pid, label: x.name })) }], ok: "Continue" });
+        if (!v) return;
+        from = all.find(x => x.pid === v.pid);
+      }
+      backup = R.fromDatabase(f.db, from.pid, { at: file.lastModified });
+    }
+    // Reads the project the way a backup does. Where each script's drawings are kept is noted here and never goes into a file.
+    const rooms = {};
+    const readNow = () => window.CampBackup.collect(pid, {
+      project: async () => (await get(ref(db, "projects/" + pid))).val(),
+      load: async (action, fileId) => { const r = await ripGet({ action, fileId }, 60000); if (action === "load" && r && r.live && r.live.room) rooms[fileId] = { room: r.live.room, prev: (Array.isArray(r.live.prev) ? r.live.prev : []).filter(k => k && k !== r.live.room) }; return r; },
+      access: fileId => api("roomAccess", { fileId }).catch(() => {}),
+      room: async key => (await get(ref(db, "rooms/" + key + "/storyboard"))).val()
+    }, { titleOf: id => (RIP.files && RIP.files[id] ? scriptTitle(id) : ""), onStep: busy });
+    const pl = R.plan(backup, await readNow());
+    $("toast").classList.remove("show");
+    const picked = await restoreDlg(pl, name);
+    if (!picked || !picked.length) return;
+    busy("Saving a copy of the project as it is now…");
+    const before = await readNow(), keep = window.CampBackup.fileName(before).replace(/\.json$/, " (before restore).json");
+    const writes = pl.parts.some(x => x.how === "put" && picked.includes(x.id));
+    if (writes) R.download(before, keep);
+    const lockAt = room => ref(db, "rooms/" + room + "/storyboard/lock"), nowThere = () => Date.now() + clockAhead;
+    const out = await sent(R.apply(pl, picked, before, {
+      rooms, now: nowThere, step: busy,
+      update: paths => update(ref(db), paths),   // one write, each entry at its own path: all of it lands or none
+      get: async path => (await get(ref(db, path))).val(),
+      post: body => ripPost(body),
+      lock: async room => (await runTransaction(lockAt(room), cur => (cur && cur.id !== restoreLock && nowThere() - Number(cur.at || 0) < 90000 ? undefined : { id: restoreLock, u: (me && me.uid) || "", at: nowThere() }))).committed,
+      unlock: room => runTransaction(lockAt(room), cur => (cur && cur.id !== restoreLock ? undefined : null))
+    }));
+    $("toast").classList.remove("show");
+    const what = d => (d.group === "The project" ? "" : "“" + d.group + "”: ") + d.title.toLowerCase(), put = out.done.filter(d => d.how === "put"), copies = out.done.filter(d => d.how === "copy");
+    await restoreDlg({ intro: "", cautions: [], result: true, parts: [], notes: [
+      put.length ? "Put back: " + put.map(what).join("; ") + "." : "",
+      copies.length ? "Saved as a new script in the Script library: " + copies.map(d => "“" + d.name + "”").join(", ") + "." : "",
+      ...out.failed.map(x => "Not done, " + what(x) + ": " + x.why),
+      ...out.notes,
+      writes ? "How the project was just before is in “" + keep + "” in your downloads. " + (put.length ? "To undo this restore, choose Restore from a backup… again and pick that file." : "") : ""
+    ].filter(Boolean), again: writes ? () => R.download(before, keep) : null }, out.failed.length ? (out.done.length ? "Restored, but not all of it" : "Nothing was restored") : "Restored");
+  } catch (e) { toast("Nothing was restored: " + ((e && e.message) || e)); }
+  finally { restoring = false; }
+}
+// The preview (tick what to put back; answers with the ticked ids, or null), and the same box afterwards for the result
+function restoreDlg(pl, name) {
+  return new Promise(resolve => {
+    const prev = document.activeElement, shade = document.createElement("div"), any = pl.parts.some(x => x.can);
+    let group = "";
+    shade.className = "shade";
+    shade.innerHTML = pl.result
+      ? `<form class="box rsBox" role="dialog" aria-modal="true" aria-label="${esc(name)}"><h2>${esc(name)}</h2>${pl.notes.map(t => `<p>${esc(t)}</p>`).join("")}
+        <div class="acts2">${pl.again ? `<button type="button" class="btn" data-again>Download that copy again</button>` : ""}<button type="submit" class="btn primary">OK</button></div></form>`
+      : `<form class="box rsBox" role="dialog" aria-modal="true" aria-label="Restore from a backup"><h2>Restore “${esc(name)}” from a backup</h2>
+        <p>${esc(pl.intro)} ${any ? "Tick what to put back. Everything else stays as it is." : "There is nothing in it to put back."}</p>${pl.cautions.map(t => `<p class="rsNote">${esc(t)}</p>`).join("")}
+        <div class="rsList">${pl.parts.map(x => (x.group !== group ? `<div class="rsGroup">${esc(group = x.group)}</div>` : "") +
+          `<label class="rsRow${x.can ? "" : " off"}"><input type="checkbox" value="${esc(x.id)}" data-how="${esc(x.how)}"${x.can ? "" : " disabled"}><span><b>${esc(x.title)}</b><i class="rsTag${x.can ? " diff" : ""}">${esc(x.tag)}</i>${x.lines.map(t => `<small>${esc(t)}</small>`).join("")}${x.warn ? `<small class="rsWarn">${esc(x.warn)}</small>` : ""}</span></label>`).join("")}</div>
+        <p class="rsFoot">${any ? "Before anything changes, Camp downloads a copy of the project as it is now. Restoring that file undoes this." : ""}</p>
+        <div class="acts2"><button type="button" class="btn" data-no>${any ? "Cancel" : "Close"}</button>${any ? `<button type="submit" class="btn dangerFill" disabled>Restore</button>` : ""}</div></form>`;
+    const form = shade.querySelector("form"), go = form.querySelector("[type=submit]"), ticked = () => [...form.querySelectorAll(".rsRow input:checked")];
+    const done = v => { shade.remove(); try { prev && prev.focus && prev.focus({ preventScroll: true }); } catch (_e) {} resolve(v); };
+    form.onchange = () => {
+      const t = ticked(), puts = t.filter(i => i.dataset.how === "put").length, copies = t.length - puts;
+      go.disabled = !t.length;
+      go.textContent = !t.length ? "Restore" : [puts ? "Restore " + puts + (puts === 1 ? " part" : " parts") : "", copies ? (puts ? "save " : "Save ") + copies + (copies === 1 ? " copy" : " copies") : ""].filter(Boolean).join(" and ");
+    };
+    form.onsubmit = e => { e.preventDefault(); done(pl.result ? true : ticked().map(i => i.value)); };
+    const no = form.querySelector("[data-no]"), again = form.querySelector("[data-again]");
+    if (no) no.onclick = () => done(null);
+    if (again) again.onclick = () => pl.again();
+    shade.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); done(null); } });
+    document.body.appendChild(shade);
+    setTimeout(() => (no || go).focus({ preventScroll: true }), 20);
+  });
+}
 async function archiveProject(pid) {
   const p = projects[pid], to = !p.archived;
   if (to && !(await confirmDlg("Archive project?", "“" + p.name + "” moves to Archived. Nothing is deleted: the Drive folder and scripts stay as they are, and you can restore it any time.", "Archive", false))) return;
@@ -2183,7 +2375,7 @@ async function archiveProject(pid) {
 
 async function deleteProject(pid) {
   const p = projects[pid]; if (!p || !p.archived) return;
-  if (!(await confirmDlg("Delete “" + p.name + "”?", "The project is removed from Camp for everyone, and its Drive folder (with the sheets inside) goes to your Drive Bin, where you can restore it for about 30 days. Scripts stay in the Script library, but their live rooms are no longer members-only.", "Delete project"))) return;
+  if (!(await confirmDlg("Delete “" + p.name + "”?", "The project is removed from Camp for everyone, and its Drive folder (with the sheets inside) goes to your Drive Bin, where you can restore it for about 30 days. Its schedule, breakdown, layouts and calendar are deleted for good, so download a backup first if you might want them. Scripts stay in the Script library, but their live rooms are no longer members-only.", "Delete project"))) return;
   try {
     const r = await api("deleteProject", { pid });
     toast(r && r.trashed === false ? "Project deleted. The Drive folder couldn't be binned: delete it in Drive yourself." : "Project deleted. Folder is in your Drive Bin.", "ok");
@@ -2230,6 +2422,7 @@ document.addEventListener("keydown", e => {
 });
 
 // ---------- Production control panel (prodpanel.js) gets what it needs from the hub here ----------
+const sent = p => (window.CampSaves ? window.CampSaves.track(p) : p);   // ui.js asks before leaving while a save is stuck
 window.__CampHub = {
   project: pid => projects[pid],
   canEdit: p => myRole(p) !== "viewer",
@@ -2239,15 +2432,27 @@ window.__CampHub = {
   ripGet: params => ripGet(params, 30000),
   ripPost: body => ripPost(body),
   // The plan lives with the project, so every member sees changes live. ⚠ needs the production rule.
-  writeProduction: (pid, plan) => set(ref(db, "projects/" + pid + "/production"), Object.assign({}, plan, { updatedAt: Date.now(), by: (me && me.email) || "" })),
+  // Only what this edit changed goes in (mergePlans), so two people planning at once, or one coming back online, keep each other's work.
+  writeProduction: (pid, plan, base) => {
+    const save = tries => runTransaction(ref(db, "projects/" + pid + "/production"), cur => Object.assign({}, window.CampProduction.mergePlans(base, plan, cur), { updatedAt: Date.now(), by: (me && me.email) || "" }))
+      .catch(e => { if (tries && e && e.message === "set") return save(tries - 1); throw e; });   // call-sheet links landed at the same moment: go again
+    return sent(save(3));
+  },
   // The breakdown (bdpanel.js): only the entries that changed, so teammates editing at once don't overwrite each other.
   // ⚠ needs the breakdown rule (projects/$pid/breakdown).
-  writeBreakdown: (pid, sid, paths) => update(ref(db, "projects/" + pid + "/breakdown/" + sid), paths),
+  writeBreakdown: (pid, sid, paths) => sent(update(ref(db, "projects/" + pid + "/breakdown/" + sid), paths)),
+  // Calendar (calendar.js): one entry per event. ⚠ needs the calendar rule (projects/$pid/calendar).
+  writeCalendar: (pid, paths) => sent(update(ref(db, "projects/" + pid + "/calendar"), paths)),
   // Layouts (layouts.js): each item is its own entry, so people drawing at once don't overwrite each other.
   // ⚠ needs the layouts rule (projects/$pid/layouts).
-  // Calendar (calendar.js): one entry per event. ⚠ needs the calendar rule (projects/$pid/calendar).
-  writeCalendar: (pid, paths) => update(ref(db, "projects/" + pid + "/calendar"), paths),
-  writeLayouts: (pid, paths) => update(ref(db, "projects/" + pid + "/layouts"), paths),
+  writeLayouts: (pid, paths) => sent(update(ref(db, "projects/" + pid + "/layouts"), paths)),
+  // Ideas (ideas.js, ideaspanel.js): one entry per idea, vote and comment. ⚠ needs the ideas rule (projects/$pid/ideas).
+  writeIdeas: (pid, paths) => sent(update(ref(db, "projects/" + pid + "/ideas"), paths)),
+  uid: () => (me && me.uid) || "",
+  scriptHref: id => toolHref("editor.html", id),
+  openTab: t => { if (!TABS.includes(t)) return; current.tab = t; if (isProdTab(t)) pickKey(); saveLast(true); renderBody(); },
+  // A new script whose first lines are already written (an idea turned into its first scene). Owners only, like any new script.
+  startScript: (pid, title, lines) => createBlankScript(pid, title, lines),
   me: () => (me && me.email) || "",
   toast: (m, kind, ms) => toast(m, kind, ms),
   confirm: (title, text, ok, danger) => confirmDlg(title, text, ok, !!danger),
@@ -2276,7 +2481,19 @@ window.__CampHub = {
     const mid = [["schedule", "schedule"], ["budget", "budget"]];
     if (have.some(n => /shot list/i.test(n))) mid.push(["shotlist", "shot list"]);
     const together = have.length > 0;                                   // first ever Sync: one at a time, so the Drive folder is made once
-    const stages = (together ? [first, mid] : [first, ...mid.map(m => [m])]).filter(g => g.length).concat([[["callsheets", "call sheets"]]]);
+    let stages = (together ? [first, mid] : [first, ...mid.map(m => [m])]).filter(g => g.length).concat([[["callsheets", "call sheets"]]]);
+    // Ask which ones, so a Sync never touches a Sheet someone is busy in. (The very first Sync makes them all.)
+    let left = [];
+    if (together) {
+      const PICK_KEY = "Camp_SYNC_SKIP_V1_" + pid, all = stages.flat();
+      const skip = String(lsGet(PICK_KEY) || "").split(",");
+      const got = await window.CampUI.pick("Which Sheets should Sync update?\n\nAnything you leave unticked isn't touched.", all.map(([id, label]) => ({ id, label: label[0].toUpperCase() + label.slice(1), on: !skip.includes(id) })), "Sync");
+      if (!got) return;
+      left = all.filter(([id]) => !got.includes(id));
+      lsSet(PICK_KEY, left.map(x => x[0]).join(","));
+      stages = stages.map(g => g.filter(([id]) => got.includes(id))).filter(g => g.length);
+    }
+    const names = l => l.map(x => x[1]).join(", ");
     const total = stages.reduce((a, g) => a + g.length, 0);
     let done = 0;
     for (const group of stages) {
@@ -2298,7 +2515,7 @@ window.__CampHub = {
       }
       if (failed) throw failed.err;
     }
-    toast("Schedule, budget and call sheets now follow the plan.", "ok");
+    toast("Updated from the plan: " + names(stages.flat()) + "." + (left.length ? " Left alone: " + names(left) + "." : ""), "ok");
     await loadSheets(pid);
     tabDot(false);
   } catch (e) { tabDot(true); throw e; } })

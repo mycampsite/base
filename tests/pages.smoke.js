@@ -10,8 +10,12 @@ const L = (t, x, i) => ({ id: "l" + i, type: t, runs: [{ t: x }] });
 const lines = []; let n = 0;
 for(let s = 0; s < 12; s++){ lines.push(L("scene", (s % 2 ? "EXT. PARK" : "INT. HOUSE - KITCHEN") + " - DAY", n++)); lines.push(L("action", "ANA walks in. BEN follows.", n++)); lines.push(L("character", s % 3 ? "ANA" : "BEN", n++)); lines.push(L("dialogue", "Some words to say out loud.", n++)); }
 const DOC = { title: { title: "SMOKE", name: "Tester" }, lines, meta: { pages: 6 }, pageSettings: {} };
-const answer = (a) => a === "load" ? { ok: true, doc: DOC, file: { name: "SMOKE", modified: new Date().toISOString() } }
-  : a === "treatmentload" ? { ok: true, exists: false } : a === "shotlistdata" ? { ok: true, shots: [], scenes: [] }
+let SHOTS = [], BUDGET = { info: true, sent: [] };
+const answer = (a, body) => a === "budgetinfo" ? (BUDGET.info ? { ok: true, exists: true, spreadsheetId: "budget-sheet-1", groups: ["Production", "Other"], depts: ["Production", "Sound"], roles: [{ role: "Boom operator", dept: "Sound" }],
+    areas: [{ code: "2400", name: "Locations", group: "Production" }] } : { ok: false, error: "Unknown action: budgetinfo" })
+  : a === "budget" ? (BUDGET.sent.push(JSON.parse(body).budgetAdd), BUDGET.fail ? { ok: false, error: "Google was busy." } : { ok: true, added: { areas: 1, lines: 1, crew: 1 }, totalBefore: 1000, grandTotal: 1500 })
+  : a === "load" ? { ok: true, doc: DOC, file: { name: "SMOKE", modified: new Date().toISOString() } }
+  : a === "treatmentload" ? { ok: true, exists: false } : a === "shotlistdata" ? { ok: true, shots: SHOTS, scenes: SHOTS.length ? [{ n: 1, id: "s1", key: "id:s1", scene: "1", head: "INT. HOUSE - DAY" }] : [] }
   : a === "list" ? { ok: true, files: [{ id: "f1", name: "SMOKE", modified: new Date().toISOString() }], folders: [] } : { ok: true };
 const TYPES = { ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".css": "text/css", ".ttf": "font/ttf" };
 const srv = http.createServer((q, r) => {
@@ -20,7 +24,7 @@ const srv = http.createServer((q, r) => {
     let body = ""; q.on("data", (d) => { body += d; });
     q.on("end", () => {
       let a = u.searchParams.get("action"); try{ a = a || JSON.parse(body).action; }catch(_e){}
-      const cb = u.searchParams.get("callback") || u.searchParams.get("cb"), j = JSON.stringify(answer(a));
+      const cb = u.searchParams.get("callback") || u.searchParams.get("cb"), j = JSON.stringify(answer(a, body));
       r.writeHead(200, { "content-type": cb ? "text/javascript" : "application/json" }); r.end(cb ? cb + "(" + j + ")" : j);
     });
     return;
@@ -31,10 +35,11 @@ const srv = http.createServer((q, r) => {
 });
 
 let passed = 0, failed = 0;
-async function page(browser, name, url, check){
+async function page(browser, name, url, check, setup){
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } }), p = await ctx.newPage(), errs = [];
   p.on("pageerror", (e) => errs.push(e.message));
   await ctx.route(/^https?:\/\/(?!localhost)/, (r) => r.abort());           // no fonts, Firebase or Google: the pages must cope
+  if(setup) await setup(ctx);
   try{
     await p.goto(BASE + "/library.html"); await p.evaluate((ep) => localStorage.setItem("SCRIPTY_CLOUD_ENDPOINT_V1", ep), BASE + "/api");
     await p.goto(BASE + url); await p.waitForTimeout(2500);
@@ -44,6 +49,27 @@ async function page(browser, name, url, check){
   }catch(e){ failed++; console.log("  FAIL " + name + "\n       " + (e && e.message)); }
   await ctx.close();
 }
+// A made-up signed-in owner with one project and one budget Sheet: stand-ins for the three Firebase modules
+const DB = { "userProjects/u1": { p1: true }, "projects/p1": { name: "SMOKE", folderId: "folder", members: { u1: { role: "owner", email: "t@example.com" } },
+  scripts: { f1: { fileId: "f1" } }, prodDocs: { "budget-sheet-1": { name: "SMOKE - Budget", url: "" } } } };
+const FAKE = {
+  "firebase-app.js": "export const initializeApp = () => ({});",
+  "firebase-auth.js": `const user = { uid: "u1", email: "t@example.com", displayName: "T", getIdToken: async () => "t" };
+    export const getAuth = () => ({ currentUser: user }); export const onAuthStateChanged = (a, f) => { setTimeout(() => f(user), 0); return () => {}; };
+    export const signInWithPopup = async () => {}, signInWithCredential = async () => {}, signOut = async () => {};
+    export class GoogleAuthProvider { setCustomParameters(){} addScope(){} static credential(){} }`,
+  "firebase-database.js": `const DB = ${JSON.stringify(DB)}, snap = (v) => ({ val: () => v == null ? null : v, exists: () => v != null });
+    export const getDatabase = () => ({}), ref = (d, p) => ({ p }), set = async () => {}, update = async () => {}, remove = async () => {}, runTransaction = async () => ({ committed: true });
+    export const onDisconnect = () => ({ remove: async () => {}, set: async () => {} });
+    export const get = async (r) => snap(DB[r.p]);
+    export const onValue = (r, f) => { setTimeout(() => f(snap(DB[r.p])), 0); return () => {}; };`
+};
+const signedIn = async (ctx) => {
+  await ctx.route(/gstatic\.com\/firebasejs\//, (r) => r.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" },
+    body: FAKE[new URL(r.request().url()).pathname.split("/").pop()] || "" }));
+  await ctx.route(/script\.google\.com\//, (r) => r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" },
+    body: JSON.stringify({ ok: true, data: [{ id: "budget-sheet-1", name: "SMOKE - Budget", url: "" }] }) }));
+};
 const expect = async (p, fn, what) => { const ok = await p.evaluate(fn); if(!ok) throw new Error("expected " + what); };
 let BASE = "";
 
@@ -52,8 +78,50 @@ let BASE = "";
   const browser = await chromium.launch();
   console.log("Pages");
   await page(browser, "hub opens", "/index.html");
+  const addForm = async (p) => { await p.locator("#projects [data-pid]").first().click(); await p.click('.mtab[data-tab="docs"]'); await p.click("#budgetAdd", { timeout: 8000 }); };
+  await page(browser, "hub: add crew, a new area and a cost to the budget; a failed save keeps the list and doesn't add twice", "/index.html", async (p) => {
+    BUDGET = { info: true, sent: [], fail: true };
+    await addForm(p);
+    await p.fill(".baBox [name=role]", "Boom operator"); await p.fill(".baBox [name=rate]", "lots"); await p.click(".baBox form [type=submit]");
+    await expect(p, () => /number/.test(document.querySelector(".baBox [data-err]").textContent), "a word instead of a rate to be refused");
+    await p.fill(".baBox [name=rate]", "$1,200"); await p.click(".baBox form [type=submit]");
+    await p.click(".baBox [data-k=area]"); await p.fill(".baBox [name=name]", "<b>Drones"); await p.click(".baBox form [type=submit]");
+    await p.fill(".baBox [name=desc]", "Drone hire"); await p.fill(".baBox [name=qty]", "2"); await p.fill(".baBox [name=rate]", "300");
+    await p.click(".baBox [data-save]"); await p.waitForSelector(".baBox .baList li:nth-child(3)");
+    await p.keyboard.press("Escape"); await p.click("#budgetAdd"); await p.waitForSelector(".baBox .baList li:nth-child(3)");
+    BUDGET.fail = false; await p.click(".baBox [data-save]"); await p.waitForSelector(".baBox", { state: "detached" });
+    const [a, b] = BUDGET.sent; if(BUDGET.sent.length !== 2 || JSON.stringify(a) !== JSON.stringify(b)) throw new Error("expected the same items, with the same ids, both times");
+    if(a.crew[0].dept !== "Sound" || a.crew[0].rate !== 1200 || a.areas[0].name !== "<b>Drones" || a.lines[0].area !== a.areas[0].id || a.lines[0].qty !== 2) throw new Error("wrong items: " + JSON.stringify(a));
+    await expect(p, () => /\$1,500 \(it was \$1,000\)/.test(document.getElementById("toastMsg").textContent), "the new and the old total");
+  }, signedIn);
+  await page(browser, "hub: with the older budget script, Add to budget explains and sends nothing", "/index.html", async (p) => {
+    BUDGET = { info: false, sent: [] };
+    await addForm(p); await p.waitForSelector(".baBox [role=alert]");
+    await expect(p, () => /new budget script/.test(document.querySelector(".baBox").textContent), "the reason");
+    if(BUDGET.sent.length) throw new Error("nothing should be sent");
+  }, signedIn);
   await page(browser, "library opens", "/library.html");
   await page(browser, "editor shows the script's scenes", "/editor.html?fileId=f1", (p) => expect(p, () => /SMOKE/.test(document.body.innerText) && /INT\. HOUSE/.test(document.body.innerText), "the script title and scenes"));
+  await page(browser, "editor: a link can't point Camp at another server", "/editor.html?fileId=f1&cloud=" + encodeURIComponent("http://127.0.0.1:9/api"), async (p) => {
+    await expect(p, () => /INT\. HOUSE/.test(document.body.innerText), "the script, from the saved server");
+    await expect(p, () => localStorage.getItem("SCRIPTY_CLOUD_ENDPOINT_V1") === location.origin + "/api", "the saved server address left alone");
+  });
+  await page(browser, "editor: offline in a live session is never called Saved, and the text is offered back", "/editor.html?fileId=f1", async (p) => {
+    const type = (t) => p.evaluate((x) => { const l = document.querySelector('#scriptEditor .line[data-type="action"]'), r = document.createRange(), g = getSelection(); r.selectNodeContents(l); r.collapse(false); g.removeAllRanges(); g.addRange(r); document.execCommand("insertText", false, x); }, t);
+    const kept = () => p.evaluate(() => ({ pill: document.getElementById("saveStateNum").textContent, rec: Object.keys(localStorage).some((k) => k.startsWith("SCRIPTY_UNSYNCED_V1")) }));
+    const want = (k, pill, rec, what) => { if(!pill.test(k.pill) || k.rec !== rec) throw new Error("expected " + what + ", got " + JSON.stringify(k)); };
+    // a teammate saves to Drive; the room is a stand-in that confirms a change only when told to
+    await p.evaluate(() => { const s = window.__scriptyLive._state; s.active = true; s.leader = false; s.fb = { database: { ServerValue: { TIMESTAMP: 0 } } }; s.room = { update: () => new Promise((ok) => { window.__ack = ok; }) }; });
+    await type(" ONE"); await p.waitForTimeout(3200);
+    want(await kept(), /Unsaved/, true, "an unconfirmed change kept on this device");
+    await p.evaluate(() => window.__ack()); await p.waitForTimeout(3000);
+    want(await kept(), /^Saved$/, false, "Saved once the room confirms");
+    await p.context().setOffline(true); await type(" TWO"); await p.waitForTimeout(3200);
+    want(await kept(), /Offline/, true, "Offline, kept on this device");
+    let file = ""; p.on("dialog", (d) => d.accept()); p.on("download", async (d) => { file = fs.readFileSync(await d.path(), "utf8"); });
+    await p.context().setOffline(false); await p.goto(BASE + "/editor.html?fileId=f1"); await p.waitForTimeout(3500);
+    if(!/ONE TWO/.test(file)) throw new Error("expected the offline text offered back as a file");
+  });
   await page(browser, "editor: tag selected words for the breakdown", "/editor.html?fileId=f1", async (p) => {
     await p.evaluate(() => localStorage.clear());
     await expect(p, () => !!document.querySelector('#scriptEditor .line[data-type="action"]') && !!window.CampBdTag, "the script and the tagger");
@@ -107,6 +175,53 @@ let BASE = "";
   // the page must stay responsive (a script that loops forever froze it on every device once, and loaded without an error)
   const alive = (p) => Promise.race([p.evaluate(() => !!document.body), new Promise((_, no) => setTimeout(() => no(new Error("the page stopped responding")), 5000))]);
   await page(browser, "storyboard opens", "/storyboard.html?fileId=f1", async (p) => { await alive(p); });
+  SHOTS = [{ key: "id:s1#1", scene: 1, sceneKey: "id:s1", shot: "1A", desc: "Old words", status: "Planned" }];
+  await page(browser, "storyboard: words typed while Drive is out of reach are kept, retried, and leaving asks first", "/storyboard.html?fileId=f1", async (p) => {
+    let down = true; const sent = [];
+    await p.route(/\/api/, (r) => { const b = r.request().postData() || ""; if(!/sb_editshot/.test(b)) return r.fallback(); sent.push(JSON.parse(b).value); return down ? r.abort() : r.fallback(); });
+    await p.click(".card .cap"); await p.waitForSelector("#fDesc");
+    await p.fill("#fDesc", "Typed on a train"); await p.evaluate(() => document.getElementById("fDesc").blur()); await p.waitForTimeout(1500);
+    await expect(p, () => document.getElementById("fDesc").value === "Typed on a train" && /Not saved yet/.test(document.getElementById("statusMsg").textContent), "the words kept, and said to be unsaved");
+    let asked = 0; p.on("dialog", (d) => { asked++; d.dismiss(); });
+    await p.evaluate(() => { location.href = "/index.html"; }); await p.waitForTimeout(700);
+    if(!asked) throw new Error("expected to be asked before leaving");
+    down = false; await p.waitForTimeout(4500);
+    await expect(p, () => /^Saved/.test(document.getElementById("statusMsg").textContent) && !window.CampSaves.stuck(), "Saved once Drive answers");
+    if(sent[sent.length - 1] !== "Typed on a train") throw new Error("sent: " + JSON.stringify(sent));
+  });
+  SHOTS = ["One", "Two", "Three"].map((d, i) => ({ key: "shot:s1:" + (i + 1), scene: 1, shot: "1" + "ABC"[i], desc: d, status: "Planned" }));
+  await page(browser, "storyboard: deleting a shot leaves the drawings below it on their own shots, and Undo brings it back", "/storyboard.html?fileId=f1", async (p) => {
+    // like the Shot List: keys count down the scene, so taking one out renumbers the rest
+    const renumber = () => SHOTS.forEach((x, i) => { x.key = "shot:s1:" + (i + 1); x.shot = "1" + "ABCD"[i]; });
+    await p.route(/\/api/, (r) => {
+      let q = {}; try{ q = JSON.parse(r.request().postData() || "{}"); }catch(_e){}
+      const at = SHOTS.findIndex((x) => x.key === q.shotKey);
+      if(q.action === "sb_removeshot") SHOTS.splice(at, 1);
+      else if(q.action === "sb_addshot") SHOTS.push({ scene: 1, status: "Planned" });
+      else if(q.action === "sb_editshot"){ SHOTS[at][q.field] = q.value; return r.fulfill({ json: { ok: true } }); }
+      else return r.fallback();
+      renumber(); r.fulfill({ json: answer("shotlistdata") });
+    });
+    const card = (d) => p.locator(".card:not(.addTile)", { hasText: d }), ready = async () => { await p.waitForTimeout(400); await p.waitForFunction(() => !document.body.classList.contains("sbHeld")); await p.waitForTimeout(300); };
+    const drawn = async () => { const out = {}; for(const x of SHOTS) out[x.desc] = !(await card(x.desc).getByText("No sketch yet").count()); return JSON.stringify(out); };
+    await card("Three").locator(".cap .sub").click(); await p.waitForSelector("#drawCanvas"); await p.waitForTimeout(300); await p.keyboard.press("p");
+    const b = await p.locator("#drawCanvas").boundingBox();
+    await p.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.5); await p.mouse.down(); await p.mouse.move(b.x + b.width * 0.8, b.y + b.height * 0.5, { steps: 6 }); await p.mouse.up();
+    await p.waitForTimeout(300); await p.click("#railBack"); await p.waitForTimeout(400);
+    const want = async (w, what) => { const got = await drawn(); if(got !== JSON.stringify(w)) throw new Error("expected " + what + ", got " + got); };
+    await want({ One: false, Two: false, Three: true }, "the drawing on Three");
+    await card("One").hover(); await card("One").locator(".delBtn").click(); await p.getByRole("button", { name: "Delete", exact: true }).last().click(); await ready();
+    await want({ Two: false, Three: true }, "the drawing still on Three");
+    await p.getByRole("button", { name: "Undo", exact: true }).last().click(); await ready();
+    if(SHOTS.map((x) => x.desc).sort().join() !== "One,Three,Two") throw new Error("expected the shot back, got " + JSON.stringify(SHOTS));
+  });
+  SHOTS = [];
+  await page(browser, "pop-ups: a tick list answers with what's ticked, and Cancel answers no", "/library.html", async (p) => {
+    const ask = () => p.evaluate(() => { window.__got = undefined; window.CampUI.pick("Which?", [{ id: "a", label: "A", on: true }, { id: "b", label: "B", on: false }], "Go").then((v) => { window.__got = v; }); });
+    await ask(); await p.uncheck(".campDlgPicks [value=a]"); if(!(await p.isDisabled(".campDlgOk"))) throw new Error("expected the button off with nothing ticked");
+    await p.check(".campDlgPicks [value=b]"); await p.click(".campDlgOk"); await p.waitForTimeout(50); await expect(p, () => JSON.stringify(window.__got) === '["b"]', "only B");
+    await ask(); await p.click(".campDlgNo"); await p.waitForTimeout(50); await expect(p, () => window.__got === false, "false when cancelled");
+  });
   await page(browser, "treatment builds its pages, and Export shows the preview first", "/treatment.html?fileId=f1", async (p) => {
     await expect(p, () => document.querySelectorAll(".navItem").length > 2 && !!document.querySelector("#stage .tpage"), "pages on the stage");
     await p.click("#stage"); await p.keyboard.press("Control+a"); await p.waitForTimeout(200);
@@ -329,6 +444,254 @@ let BASE = "";
     await expect(p, () => !document.querySelector('[data-a=view][data-v=strips]'), "no Stripboard button in Breakdown (it lives under Schedule)");
     await p.evaluate(() => { CampBdPanel.setMode(true, "strips"); CampBdPanel.render("p1"); }); await p.waitForTimeout(500);
     await expect(p, () => document.querySelectorAll(".stp").length >= 3 && !!document.querySelector(".stpDay"), "the stripboard with day banners");
+  });
+  await page(browser, "board: a role the script dropped is kept; move, keep, add, rename and remove your own", "/tests/fixtures/board.html", async (p) => {
+    const names = () => [...document.querySelectorAll("#bdBody .bdGroup[data-gname]")].map((g) => g.dataset.gname + ((g.querySelector(".bdBadge") || {}).textContent ? " [" + g.querySelector(".bdBadge").textContent + "]" : "") + ":" + g.querySelectorAll(".bdCard").length);
+    const see = async (want, what) => { const got = await p.evaluate(names); if(JSON.stringify(got) !== JSON.stringify(want)) throw new Error("expected " + what + ", got " + JSON.stringify(got)); };
+    await see(["MAGGIE [Not in the script]:2", "ZARA:0", "FRANK:1"], "the kept role first, with both actors");
+    await expect(p, () => /MAGGIE isn’t in the script any more\. Nothing was deleted\. Where should these 2 actors go\?/.test(document.querySelector(".bdGone").innerText), "the notice on the kept role");
+    await expect(p, () => /1 of 2|0 of 2/.test(document.getElementById("bdProg").innerText), "the kept role isn't counted as a role to cast");
+    // a role of your own: a taken name is refused in the form, a new one is added in capitals
+    await p.click("#bdBar [data-ba=newgroup]"); await p.fill("#bdGForm [data-gf=name]", "frank"); await p.click("#bdGForm button[type=submit]"); await p.waitForTimeout(200);
+    await expect(p, () => /“FRANK” is already on the Board/.test(document.querySelector("#bdGForm .bdErr").innerText) && !posts.length, "a taken name refused before anything is sent");
+    await p.fill("#bdGForm [data-gf=name]", "stunt  double"); await p.fill("#bdGForm [data-gf=brief]", "Tall."); await p.click("#bdGForm button[type=submit]"); await p.waitForTimeout(400);
+    await see(["MAGGIE [Not in the script]:2", "ZARA:0", "FRANK:1", "STUNT DOUBLE [Added on the Board]:0"], "the new role, marked as added on the Board");
+    await expect(p, () => !document.getElementById("bdShade") && posts[0].op === "gadd" && posts[0].brief === "Tall.", "the form closed and one request sent");
+    // everything under the kept role moves to the renamed one, and the kept role leaves
+    await p.selectOption('select[data-gmoveall="MAGGIE"]', "ZARA"); await p.waitForTimeout(400);
+    await see(["ZARA:2", "FRANK:1", "STUNT DOUBLE [Added on the Board]:0"], "both actors under ZARA and MAGGIE gone");
+    await expect(p, () => /Move these 2 actors to ZARA\?/.test(window.__asked) && /Dry and tired/.test(document.querySelector('[data-gname="ZARA"]').innerText) && /Moved 2 actors to ZARA/.test(toasts[toasts.length - 1]), "it asked first, the brief came along, and it said so");
+    // one actor moved from the card
+    await p.click('[data-gname="ZARA"] .bdCard'); await p.waitForTimeout(200); await p.selectOption("#bdShade [data-bd=moveto]", "STUNT DOUBLE"); await p.waitForTimeout(400);
+    await p.click("#bdShade [data-bd=close]"); await see(["ZARA:1", "FRANK:1", "STUNT DOUBLE [Added on the Board]:1"], "one actor moved to the role of our own");
+    // a kept location: keep it, rename it, then remove it (asking first)
+    await p.click("[data-bt=loc]"); await p.waitForTimeout(200);
+    await see(["OLD PUB [Not in the script]:1", "FARM:0"], "the kept location with its address");
+    await p.click('[data-gkeep="OLD PUB"]'); await p.waitForTimeout(400);
+    await see(["FARM:0", "OLD PUB [Added on the Board]:1"], "kept as a location of our own"); await expect(p, () => !document.querySelector(".bdGone"), "no notice left");
+    await expect(p, () => !document.querySelector('[data-gname="FARM"] [data-gremove]') && !document.querySelector('[data-gname="FARM"] [data-grename]'), "a location from the script can't be renamed or removed");
+    await p.click('[data-grename="OLD PUB"]'); await p.fill("#bdGForm [data-gf=name]", "the pub"); await p.click("#bdGForm button[type=submit]"); await p.waitForTimeout(400);
+    await see(["FARM:0", "THE PUB [Added on the Board]:1"], "renamed in place, with its address");
+    await p.evaluate(() => { window.__say = false; }); await p.click('[data-gname="THE PUB"] [data-gremove]'); await p.waitForTimeout(300);
+    await see(["FARM:0", "THE PUB [Added on the Board]:1"], "Cancel keeps it");
+    await p.evaluate(() => { window.__say = true; }); await p.click('[data-gname="THE PUB"] [data-gremove]'); await p.waitForTimeout(400);
+    await see(["FARM:0"], "removed after asking"); await expect(p, () => { const l = posts[posts.length - 1]; return l.op === "gremove" && l.expect === 1 && /Remove THE PUB\?/.test(window.__asked); }, "the remove says how many it expects to take");
+    // what the Ideas tab uses
+    const made = await p.evaluate(async () => { const a = await CampBoard.addGroup("p1", { kind: "loc", name: "lake house", brief: "Jetty." }); let again = ""; try{ await CampBoard.addGroup("p1", { kind: "loc", name: "Lake House" }); }catch(e){ again = e.message; } return [CampBoard.canAddGroup, a.name, again]; });
+    if(JSON.stringify(made) !== JSON.stringify([true, "LAKE HOUSE", "“LAKE HOUSE” is already on the Board."])) throw new Error("expected addGroup to add once and refuse the second, got " + JSON.stringify(made));
+    await see(["FARM:0", "LAKE HOUSE [Added on the Board]:0"], "the Board showing what addGroup added");
+    // someone who can only look gets none of it
+    await p.evaluate(() => { window.__viewer = true; CampBoard.render("p1"); }); await p.waitForTimeout(200);
+    await expect(p, () => !document.querySelector("[data-ba=newgroup]") && !document.querySelector("[data-gremove]") && !document.querySelector("[data-grename]"), "no add, rename or remove for a viewer");
+  });
+  await page(browser, "board: with the Google script from before v44 it is the Board it always was", "/tests/fixtures/board.html?old=1", async (p) => {
+    await expect(p, () => document.querySelectorAll("#bdBody .bdGroup[data-gname]").length === 3 && !document.querySelector(".bdGone") && !document.querySelector(".bdBadge"), "three ordinary roles, no notice, no badges");
+    await expect(p, () => !document.querySelector("[data-ba=newgroup]") && !document.querySelector("[data-gkeep]") && !document.querySelector("[data-gmoveall]") && !document.querySelector("[data-gremove]"), "none of the new buttons");
+    await p.click('[data-gname="FRANK"] .bdCard'); await p.waitForTimeout(200);
+    await expect(p, () => !!document.getElementById("bdShade") && !document.querySelector("#bdShade [data-bd=moveto]"), "a card opens as before, without Move to another role");
+    const why = await p.evaluate(async () => { try{ await CampBoard.addGroup("p1", { kind: "cast", name: "X" }); return ""; }catch(e){ return e.message; } });
+    if(!/Google script needs updating/.test(why)) throw new Error("expected addGroup to say the Google script needs updating, got " + why);
+    await expect(p, () => !posts.length, "nothing was sent");
+  });
+  // ---------- Ideas tab ----------
+  await page(browser, "ideas: add, vote, areas, move, comment, edit, bin, undo", "/tests/fixtures/ideas.html", async (p) => {
+    const stored = () => p.evaluate(() => JSON.parse(JSON.stringify(__CampHub.project().ideas || {})));
+    const cards = () => p.evaluate(() => [...document.querySelectorAll(".idArea")].map((a) => a.querySelector(".idAName").value + ": " + [...a.querySelectorAll(".idNote .idTx")].map((t) => t.textContent).join(" | ")));
+    await expect(p, () => /Start with ideas/.test(document.getElementById("idTop").innerText) && document.querySelectorAll(".idArea").length === 1, "the empty tab with one area and a way to start");
+    await expect(p, () => document.querySelector("[data-a=bin]").offsetParent === null, "no Bin button while the Bin is empty");
+    await p.fill(".idAdd textarea", "A radio host hears her own voice"); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    await p.fill(".idAdd textarea", "The shed at night"); await p.click(".idAdd button[type=submit]"); await p.waitForTimeout(150);
+    await p.fill(".idAdd textarea", "line one"); await p.keyboard.press("Shift+Enter"); await p.keyboard.type("line two"); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    let d = await stored();
+    if(Object.keys(d.notes).length !== 3 || d.areas) throw new Error("expected three ideas stored and no area written, got " + JSON.stringify(d));
+    if(!Object.values(d.notes).some((n) => n.text === "line one\nline two")) throw new Error("expected Shift+Enter to make a new line inside one idea");
+    await expect(p, () => document.querySelector(".idAdd textarea").value === "" && document.activeElement === document.querySelector(".idAdd textarea"), "the add box cleared and still focused, ready for the next idea");
+    await expect(p, () => !/Start with ideas/.test(document.getElementById("idTop").innerText), "the intro gone once there are ideas");
+    // vote, and take it back
+    await p.click(".idNote [data-a=vote]"); await p.waitForTimeout(150);
+    await expect(p, () => { const b = document.querySelector(".idNote [data-a=vote]"); return b.getAttribute("aria-pressed") === "true" && b.textContent.trim() === "1"; }, "my vote counted");
+    d = await stored(); if(JSON.stringify(Object.values(d.notes)[0].votes) !== '{"u1":true}') throw new Error("expected the vote stored under my own id");
+    await p.click(".idNote [data-a=vote]"); await p.waitForTimeout(150);
+    await expect(p, () => document.querySelector(".idNote [data-a=vote]").textContent.trim() === "0", "the vote taken back");
+    await p.click(".idNote [data-a=vote]"); await p.waitForTimeout(150);
+    // a new area, named straight away
+    await p.click("[data-a=newArea]"); await p.waitForTimeout(150);
+    await expect(p, () => document.activeElement && document.activeElement.matches("input.idAName") && document.activeElement.value === "New area", "the new area's name selected for typing");
+    await p.keyboard.type("Characters"); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
+    d = await stored(); if(Object.values(d.areas).map((a) => a.name).sort().join() !== "Characters,Loose ideas") throw new Error("expected two stored areas, got " + JSON.stringify(d.areas));
+    // move the first idea there from its menu
+    await p.click(".idNote [data-a=more]"); await p.waitForTimeout(100);
+    await p.click(".idMenu button:has-text('Characters')"); await p.waitForTimeout(200);
+    let c = await cards(); if(c[1] !== "Characters: A radio host hears her own voice") throw new Error("expected the idea moved to Characters, got " + JSON.stringify(c));
+    // move down inside an area
+    await p.click(".idArea:first-child .idNote [data-a=more]"); await p.waitForTimeout(100);
+    await p.click(".idMenu button:has-text('Move down')"); await p.waitForTimeout(200);
+    c = await cards(); if(c[0] !== "Loose ideas: line one\nline two | The shed at night") throw new Error("expected Move down to swap the two ideas, got " + JSON.stringify(c));
+    // open an idea: comment, then reword and recolour
+    await p.click(".idArea:nth-child(2) .idNote .idTx"); await p.waitForTimeout(150);
+    await p.fill(".idBox [name=cm]", "Could be the opening"); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
+    await expect(p, () => /Could be the opening/.test(document.querySelector(".idBox [data-cms]").innerText) && /You/.test(document.querySelector(".idBox [data-cms]").innerText) && !!document.querySelector(".idShade"), "the comment listed under You, with the idea still open");
+    await p.fill(".idBox [name=text]", "A radio host hears her own voice on a dead frequency"); await p.click(".idBox [data-col='3']"); await p.click(".idBox button[type=submit]"); await p.waitForTimeout(200);
+    await expect(p, () => !document.querySelector(".idShade"), "the idea closed after Save");
+    d = await stored(); const n1 = Object.values(d.notes).find((n) => /radio host/.test(n.text));
+    if(n1.text !== "A radio host hears her own voice on a dead frequency" || n1.c !== 3 || Object.keys(n1.cm).length !== 1 || !n1.votes.u1) throw new Error("expected new words and colour with the vote and comment kept, got " + JSON.stringify(n1));
+    await expect(p, () => document.querySelector(".idArea:nth-child(2) .idNote [data-cm]").textContent.trim() === "1", "the comment count on the card");
+    // Escape with unsaved words asks first (the fake hub says yes), and nothing is written
+    const before = await p.evaluate(() => __writes.length);
+    await p.click(".idArea:nth-child(2) .idNote .idTx"); await p.waitForTimeout(150); await p.fill(".idBox [name=text]", "thrown away"); await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+    await expect(p, () => !document.querySelector(".idShade"), "the idea closed");
+    if(await p.evaluate(() => __writes.length) !== before) throw new Error("expected closing without saving to write nothing");
+    // bin it, then Undo from the message
+    await p.click(".idArea:nth-child(2) .idNote [data-a=more]"); await p.waitForTimeout(100);
+    await p.click(".idMenu button:has-text('Move to the Bin')"); await p.waitForTimeout(200);
+    await expect(p, () => !document.querySelector(".idArea:nth-child(2) .idNote") && /Bin · 1/.test(document.querySelector("[data-a=bin]").textContent) && document.querySelector("[data-a=bin]").offsetParent !== null, "the idea gone from its area and the Bin showing 1");
+    d = await stored(); if(Object.keys(d.notes).length !== 3) throw new Error("expected the binned idea still stored");
+    await p.click("#idSay [data-u]"); await p.waitForTimeout(200);
+    await expect(p, () => !!document.querySelector(".idArea:nth-child(2) .idNote") && document.querySelector("[data-a=bin]").offsetParent === null, "Undo put it back");
+    // bin again, put back from the Bin, then delete one for good
+    await p.click(".idArea:nth-child(2) .idNote [data-a=more]"); await p.waitForTimeout(100); await p.click(".idMenu button:has-text('Move to the Bin')"); await p.waitForTimeout(200);
+    await p.click("[data-a=bin]"); await p.waitForTimeout(150);
+    await expect(p, () => /radio host/.test(document.querySelector(".idBox").innerText) && /1 vote · 1 comment/.test(document.querySelector(".idBox").innerText), "the Bin listing the idea with its vote and comment");
+    await p.click(".idBox [data-a=back]"); await p.waitForTimeout(250);
+    await expect(p, () => !document.querySelector(".idShade") && !!document.querySelector(".idArea:nth-child(2) .idNote"), "Put back returned it and closed the empty Bin");
+    await p.click(".idArea:first-child .idNote:last-child [data-a=more]"); await p.waitForTimeout(100); await p.click(".idMenu button:has-text('Move to the Bin')"); await p.waitForTimeout(200);
+    await p.click("[data-a=bin]"); await p.waitForTimeout(150); await p.click(".idBox [data-a=gone]"); await p.waitForTimeout(250);
+    d = await stored(); if(Object.keys(d.notes).length !== 2) throw new Error("expected Delete in the Bin to remove the idea for good");
+    // Ctrl+Z takes back the last change (a move), and search and "most votes first" only change what is shown
+    await p.click(".idArea:first-child .idNote [data-a=more]"); await p.waitForTimeout(100); await p.click(".idMenu button:has-text('Characters')"); await p.waitForTimeout(200);
+    await p.keyboard.press("Escape"); await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+    c = await cards(); if(c[0] !== "Loose ideas: line one\nline two") throw new Error("expected Ctrl+Z to move the idea back, got " + JSON.stringify(c));
+    const w = await p.evaluate(() => __writes.length);
+    await p.fill("#idQ", "RADIO"); await p.waitForTimeout(150);
+    await expect(p, () => document.querySelectorAll(".idNote").length === 1 && /Nothing here matches/.test(document.querySelector(".idArea").innerText), "search showing only the match, and saying so in the other area");
+    await p.fill("#idQ", ""); await p.click("[data-a=sort]"); await p.waitForTimeout(150);
+    await expect(p, () => document.querySelector("[data-a=sort]").getAttribute("aria-pressed") === "true" && document.querySelectorAll(".idNote").length === 2, "most votes first switched on");
+    if(await p.evaluate(() => __writes.length) !== w) throw new Error("expected searching and sorting to write nothing");
+    // removing an area keeps its ideas
+    await p.click(".idArea:nth-child(2) [data-a=amore]"); await p.waitForTimeout(100); await p.click(".idMenu button:has-text('Remove this area')"); await p.waitForTimeout(250);
+    d = await stored(); if(Object.keys(d.areas).length !== 1 || Object.keys(d.notes).length !== 2) throw new Error("expected one area left and both ideas kept, got " + JSON.stringify(d));
+    await expect(p, () => document.querySelectorAll(".idArea").length === 1 && document.querySelectorAll(".idNote").length === 2, "both ideas now in the area that is left");
+  });
+  await page(browser, "ideas: a teammate's changes arrive without disturbing what is being typed", "/tests/fixtures/ideas.html", async (p) => {
+    await p.fill(".idAdd textarea", "first"); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    await p.type(".idAdd textarea", "half a thought");
+    await p.evaluate(() => { const id = Object.keys(__CampHub.project().ideas.notes)[0];
+      __remote({ "notes/t1": { area: "loose", order: 5, at: 5, by: "u2", text: "From a teammate" }, ["notes/" + id + "/votes/u2"]: true, ["notes/" + id + "/cm/c9"]: { by: "u2", t: "Nice", at: 6 } }); });
+    await p.waitForTimeout(150);
+    await expect(p, () => document.querySelectorAll(".idNote").length === 2 && /From a teammate/.test(document.querySelector(".idList").innerText), "the teammate's idea");
+    await expect(p, () => { const ta = document.querySelector(".idAdd textarea"); return ta.value === "half a thought" && document.activeElement === ta; }, "the half-typed idea still in its box, with the cursor in it");
+    await expect(p, () => document.querySelector(".idNote [data-a=vote]").textContent.trim() === "1" && document.querySelector(".idNote [data-a=vote]").getAttribute("aria-pressed") === "false", "their vote counted, and not shown as mine");
+    // a teammate adds an area and renames one while I'm typing: the box and its words survive the redraw
+    await p.evaluate(() => __remote({ "areas/loose": { name: "Sparks", order: 1 }, "areas/a2": { name: "Places", order: 2 } })); await p.waitForTimeout(150);
+    await expect(p, () => { const ta = document.querySelector(".idAdd textarea"); return document.querySelectorAll(".idArea").length === 2 && document.querySelector("input.idAName").value === "Sparks" && ta.value === "half a thought" && document.activeElement === ta; }, "two areas, the new name, and my words and cursor kept");
+    // an idea open in its window keeps up with new comments, and my unsaved words stay
+    await p.click(".idNote .idTx"); await p.waitForTimeout(150); await p.fill(".idBox [name=text]", "my rewrite");
+    await p.evaluate(() => { const id = Object.keys(__CampHub.project().ideas.notes).find((k) => k !== "t1"); __remote({ ["notes/" + id + "/cm/c10"]: { by: "u2", t: "Second thought", at: 7 } }); }); await p.waitForTimeout(150);
+    await expect(p, () => /Second thought/.test(document.querySelector(".idBox [data-cms]").innerText) && document.querySelector(".idBox [name=text]").value === "my rewrite", "their new comment in the open idea, my unsaved words untouched");
+    // they reword it too: saving asks before replacing their words (the fake hub answers yes)
+    await p.evaluate(() => { const id = Object.keys(__CampHub.project().ideas.notes).find((k) => k !== "t1"); window.__asked = 0; const c0 = __CampHub.confirm; __CampHub.confirm = async (t) => { if(/Someone changed this idea/.test(t)) window.__asked++; return c0(); }; __remote({ ["notes/" + id + "/text"]: "their rewrite" }); });
+    await p.click(".idBox button[type=submit]"); await p.waitForTimeout(250);
+    await expect(p, () => window.__asked === 1 && Object.values(__CampHub.project().ideas.notes).some((n) => n.text === "my rewrite"), "a question before replacing a teammate's words");
+    // undo is refused once a teammate has changed the same words since
+    await p.evaluate(() => { const id = Object.keys(__CampHub.project().ideas.notes).find((k) => k !== "t1"); __remote({ ["notes/" + id + "/text"]: "theirs again" }); });
+    await p.click("[data-a=undo]"); await p.waitForTimeout(200);
+    await expect(p, () => /can’t be undone/.test((document.getElementById("idSay") || {}).textContent || "") && Object.values(__CampHub.project().ideas.notes).some((n) => n.text === "theirs again"), "Undo declining to overwrite the teammate's later change");
+  });
+  await page(browser, "ideas: hostile text, links, colours and pictures from a teammate are shown as text and never run", "/tests/fixtures/ideas.html", async (p) => {
+    await p.evaluate(() => { window.__pwned = 0; __remote({
+      "areas/a1": { name: '<img src=x onerror="__pwned=1">', order: 1 },
+      "notes/h1": { area: "a1", order: 1, at: 1, by: 'u2"><img src=x onerror="__pwned=1">', text: '<img src=x onerror="__pwned=1"><script>__pwned=1<\/script>', c: '0;background:url(javascript:__pwned=1)', link: "javascript:__pwned=1",
+        did: 'x" onerror="__pwned=1', img: 'data:image/svg+xml,<svg onload="__pwned=1">', cm: { c1: { by: "u2", t: '<img src=x onerror="__pwned=1">', at: 1 } }, to: { t1: { k: "scene", n: '<img src=x onerror="__pwned=1">', f: 'x" onclick="__pwned=1', at: 1 } } },
+      "notes/h2": { area: "a1", order: 2, at: 2, text: "ok", link: 'https://example.com/"onmouseover="__pwned=1' } }); });
+    await p.waitForTimeout(300);
+    await p.click(".idNote .idTx"); await p.waitForTimeout(200);
+    await expect(p, () => window.__pwned === 0, "nothing run");
+    await expect(p, () => !document.querySelector("#ideasPane img, .idBox img") && ![...document.querySelectorAll("#ideasPane a, .idBox a")].some((a) => !/^https?:/.test(a.getAttribute("href"))), "no picture from an unsafe source and no link that isn't a web link");
+    await expect(p, () => /<img src=x/.test(document.querySelector(".idNote .idTx").textContent) && /<img src=x/.test(document.querySelector("input.idAName").value) && /<img src=x/.test(document.querySelector(".idBox [data-cms]").textContent), "the markup shown as plain text");
+    await expect(p, () => ![...document.querySelectorAll("#ideasPane *, .idBox *")].some((el) => [...el.attributes].some((a) => /^on/i.test(a.name))), "no event attributes anywhere");
+  });
+  await page(browser, "ideas: a viewer reads everything and can change nothing", "/tests/fixtures/ideas.html?role=viewer", async (p) => {
+    await p.evaluate(() => __remote({ "areas/a1": { name: "Sparks", order: 1 }, "notes/n1": { area: "a1", order: 1, at: 1, by: "u1", text: "Read me", votes: { u1: true }, cm: { c1: { by: "u1", t: "A comment", at: 1 } } } })); await p.waitForTimeout(200);
+    await expect(p, () => /Read me/.test(document.querySelector(".idNote").innerText) && !document.querySelector(".idAdd, [data-a=newArea], [data-a=more], [data-a=turn], input.idAName, .idNote[draggable=true]") && document.querySelector(".idNote [data-a=vote]").disabled && document.querySelector("[data-a=undo]").offsetParent === null, "the idea shown with no way to add, move, vote or turn it into anything");
+    await p.click(".idNote .idTx"); await p.waitForTimeout(150);
+    await expect(p, () => /A comment/.test(document.querySelector(".idBox").innerText) && document.querySelector(".idBox [name=text]").disabled && !document.querySelector(".idBox [name=cm], .idBox button[type=submit], .idBox [data-a=bin]"), "the idea opens read-only with its comments");
+    if(await p.evaluate(() => __writes.length) !== 0) throw new Error("expected a viewer to write nothing");
+  });
+  await page(browser, "ideas: before the database has its rule, the tab says so and keeps what was typed", "/tests/fixtures/ideas.html", async (p) => {
+    await p.evaluate(() => { window.__deny = true; });
+    await p.fill(".idAdd textarea", "Don't lose me"); await p.keyboard.press("Enter"); await p.waitForTimeout(500);
+    await expect(p, () => /Ideas can’t be saved yet/.test(document.getElementById("idTop").innerText), "the notice that the database needs its rule");
+    await expect(p, () => document.querySelectorAll(".idNote").length === 0 && document.querySelector(".idAdd textarea").value === "Don't lose me", "no idea pretending to be saved, and the words back in their box");
+    await expect(p, () => !document.querySelector("[data-a=newArea]") && document.querySelector("[data-a=undo]").offsetParent === null, "the other controls switched off");
+    // once the rule is there, Try again and the same words go in
+    await p.evaluate(() => { window.__deny = false; }); await p.click("[data-a=retry]"); await p.waitForTimeout(150);
+    await p.focus(".idAdd textarea"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+    await expect(p, () => document.querySelectorAll(".idNote").length === 1 && Object.values(__CampHub.project().ideas.notes)[0].text === "Don't lose me", "the idea saved after Try again");
+    // one refused change (not the rule) only says that change didn't save
+    await p.evaluate(() => { const w = __CampHub.writeIdeas; let n = 0; __CampHub.writeIdeas = async (pid, paths) => { if(n++ === 0) throw Object.assign(new Error("PERMISSION_DENIED"), { code: "PERMISSION_DENIED" }); return w(pid, paths); }; });
+    await p.click(".idNote [data-a=vote]"); await p.waitForTimeout(400);
+    await expect(p, () => !/Ideas can’t be saved yet/.test(document.getElementById("idTop").innerText) && /didn’t save/.test((document.getElementById("idSay") || {}).textContent || "") && document.querySelector(".idNote [data-a=vote]").textContent.trim() === "0", "one refused change reported, the vote not shown, and the tab still working");
+  });
+  await page(browser, "ideas: turn an idea into a scene (copied for the script), a role and a location", "/tests/fixtures/ideas.html?board=1", async (p) => {
+    await p.fill(".idAdd textarea", "She finds the radio."); await p.keyboard.press("Shift+Enter"); await p.keyboard.type("It's still warm."); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    await p.click(".idNote [data-a=turn]"); await p.waitForTimeout(150);
+    await p.click(".idBox button[type=submit]"); await p.waitForTimeout(150);
+    await expect(p, () => /Say where/.test(document.querySelector(".idBox [data-err]").textContent) && window.__copied === null, "a scene needs a place before anything is copied");
+    await p.fill(".idBox [name=where]", "the old shed"); await p.selectOption(".idBox [name=time]", "NIGHT");
+    await expect(p, () => document.querySelector(".idBox [data-prev]").textContent === "INT. THE OLD SHED - NIGHT", "the heading shown as it will be copied");
+    await p.click(".idBox [data-a=copy]"); await p.waitForTimeout(300);
+    await expect(p, () => window.__copied === "INT. THE OLD SHED - NIGHT\n\nShe finds the radio.\n\nIt's still warm.\n", "the heading and the idea copied");
+    await expect(p, () => /Scene: INT\. THE OLD SHED - NIGHT/.test(document.querySelector(".idNote").innerText) && !document.querySelector(".idShade"), "the idea showing what it became");
+    await p.click(".idNote [data-a=turn]"); await p.waitForTimeout(150); await p.selectOption(".idBox [name=kind]", "cast"); await p.waitForTimeout(150);
+    await p.fill(".idBox [name=name]", "taken"); await p.click(".idBox button[type=submit]"); await p.waitForTimeout(200);
+    await expect(p, () => /already on the Board/.test(document.querySelector(".idBox [data-err]").textContent) && document.querySelector(".idBox [name=name]").value === "taken", "the Board's own reason shown, and the name kept for another go");
+    await p.fill(".idBox [name=name]", "Radio host"); await p.click(".idBox button[type=submit]"); await p.waitForTimeout(300);
+    await expect(p, () => CampBoard.added.kind === "cast" && CampBoard.added.name === "Radio host" && /She finds the radio/.test(CampBoard.added.brief) && /Role: RADIO HOST/.test(document.querySelector(".idNote").innerText), "the role handed to the Board with the idea as its brief, and linked on the idea under the name the Board kept");
+    await p.click("#idSay [data-g]"); await p.waitForTimeout(100);
+    await expect(p, () => __went.join() === "board" && CampBoard.shown.join() === "cast:RADIO HOST", "Open the Board going to that role");
+    await p.click(".idNote [data-a=turn]"); await p.waitForTimeout(150); await p.selectOption(".idBox [name=kind]", "loc"); await p.waitForTimeout(150);
+    await p.fill(".idBox [name=name]", "The old shed"); await p.click(".idBox button[type=submit]"); await p.waitForTimeout(300);
+    await expect(p, () => /Location: THE OLD SHED/.test(document.querySelector(".idNote").innerText) && Object.keys(Object.values(__CampHub.project().ideas.notes)[0].to).length === 3, "the location linked too");
+  });
+  await page(browser, "ideas: without the newer Board only scenes are offered; with no script an owner starts one from the idea", "/tests/fixtures/ideas.html?scripts=0", async (p) => {
+    await p.fill(".idAdd textarea", "Opening image"); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    await p.click(".idNote [data-a=turn]"); await p.waitForTimeout(150);
+    await expect(p, () => !document.querySelector(".idBox [name=kind]") && /no script yet/.test(document.querySelector(".idBox").innerText), "no role or location choice, and a word about there being no script");
+    await p.fill(".idBox [name=where]", "Beach"); await p.click(".idBox button[type=submit]"); await p.waitForTimeout(400);
+    await expect(p, () => window.__started && window.__started.title === "P" && window.__started.lines[0].type === "scene" && window.__started.lines[0].runs[0].t === "INT. BEACH - DAY" && window.__started.lines[1].runs[0].t === "" && window.__started.lines[2].runs[0].t === "Opening image" && location.hash === "#script=f9", "a new script made with the scene as its first lines, then opened");
+  });
+  await page(browser, "ideas: phone size", "/tests/fixtures/ideas.html", async (p) => {
+    await p.setViewportSize({ width: 390, height: 780 });
+    await p.evaluate(() => __remote({ "areas/a1": { name: "Sparks", order: 1 }, "areas/a2": { name: "Places", order: 2 }, "notes/n1": { area: "a1", order: 1, at: 1, by: "u1", text: "A long idea ".repeat(12) } })); await p.waitForTimeout(250);
+    await expect(p, () => document.documentElement.scrollWidth <= window.innerWidth + 1, "no sideways scroll of the whole page");
+    await expect(p, () => { const r = document.querySelector(".idArea").getBoundingClientRect(); return r.width <= 330 && r.left >= 0; }, "an area that fits the screen");
+    await p.click(".idNote [data-a=more]"); await p.waitForTimeout(150);
+    await expect(p, () => { const r = document.querySelector(".idMenu").getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight; }, "the idea's menu fully on screen");
+  });
+  await page(browser, "ideas: drag an idea to another area and between two ideas; pictures", "/tests/fixtures/ideas.html", async (p) => {
+    await p.evaluate(() => __remote({ "areas/a1": { name: "Sparks", order: 1 }, "areas/a2": { name: "Places", order: 2 },
+      "notes/n1": { area: "a1", order: 1, at: 1, text: "one" }, "notes/n2": { area: "a1", order: 2, at: 2, text: "two" }, "notes/n3": { area: "a1", order: 3, at: 3, text: "three" } })); await p.waitForTimeout(200);
+    const order = () => p.evaluate(() => [...document.querySelectorAll(".idArea")].map((a) => [...a.querySelectorAll(".idNote .idTx")].map((t) => t.textContent).join(",")).join(" / "));
+    await p.dragAndDrop('.idNote[data-n="n3"] .idFt', '.idNote[data-n="n1"]', { targetPosition: { x: 40, y: 4 } }); await p.waitForTimeout(250);
+    let o = await order(); if(o !== "three,one,two / ") throw new Error("expected the dragged idea first in its area, got " + o);
+    await p.dragAndDrop('.idNote[data-n="n1"] .idFt', '.idArea[data-area="a2"]'); await p.waitForTimeout(250);
+    o = await order(); if(o !== "three,two / one") throw new Error("expected the idea dropped into the other area, got " + o);
+    if(await p.evaluate(() => { const n = __CampHub.project().ideas.notes; return n.n1.area !== "a2" || n.n3.order >= n.n2.order; })) throw new Error("expected the drop stored");
+    if(await p.evaluate(() => __writes.some((w) => Object.keys(w).some((k) => !/^notes\/(n1|n3)\//.test(k))))) throw new Error("expected only the dragged ideas written");
+    // a picture: kept with the idea when Drive can't take it, as a Drive file when it can
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGP8z8Dwn4EIwESMolGFAACOpgIBvHKSUgAAAABJRU5ErkJggg==", "base64");
+    const pick = async () => { const [fc] = await Promise.all([p.waitForEvent("filechooser"), p.click('.idArea[data-area="a2"] [data-a=pick]')]); await fc.setFiles({ name: "shed.png", mimeType: "image/png", buffer: png }); await p.waitForTimeout(600); };
+    await pick();
+    await expect(p, () => { const n = Object.values(__CampHub.project().ideas.notes).find((x) => x.img); return !!n && /^data:image\/jpeg;base64,/.test(n.img) && !n.did && n.area === "a2" && !!document.querySelector('.idArea[data-area="a2"] img.idPic'); }, "a small copy of the picture kept with the idea and shown");
+    await p.evaluate(() => { window.__drive = true; }); await pick();
+    await expect(p, () => Object.values(__CampHub.project().ideas.notes).some((x) => x.did === "1AbCdEfGhIjKlMnOpQr" && !x.img), "the picture kept in Drive, with only its file id on the idea");
+    await expect(p, () => !/couldn’t be added/.test((document.getElementById("idSay") || {}).textContent || ""), "no complaint about the picture");
+    // something that isn't a picture is turned away, and says so
+    const [fc] = await Promise.all([p.waitForEvent("filechooser"), p.click('.idArea[data-area="a2"] [data-a=pick]')]);
+    const n0 = await p.evaluate(() => Object.keys(__CampHub.project().ideas.notes).length);
+    await fc.setFiles({ name: "x.png", mimeType: "image/png", buffer: Buffer.from("not a picture") }); await p.waitForTimeout(500);
+    await expect(p, () => /couldn’t be added/.test((document.getElementById("idSay") || {}).textContent || ""), "a clear message for a file that isn't a picture");
+    if(await p.evaluate(() => Object.keys(__CampHub.project().ideas.notes).length) !== n0) throw new Error("expected no idea added for a broken picture");
   });
   await browser.close(); srv.close();
   console.log(`\n${passed} passed, ${failed} failed`);
