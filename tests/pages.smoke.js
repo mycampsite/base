@@ -215,6 +215,25 @@ let BASE = "";
     await p.getByRole("button", { name: "Undo", exact: true }).last().click(); await ready();
     if(SHOTS.map((x) => x.desc).sort().join() !== "One,Three,Two") throw new Error("expected the shot back, got " + JSON.stringify(SHOTS));
   });
+  await page(browser, "storyboard: a locked set can't be moved in any shot of its scene, and unlocks again", "/storyboard.html?fileId=f1", async (p) => {
+    const set = (k) => p.evaluate((k) => { const b = JSON.parse(localStorage.getItem("Camp_STORYBOARD_LOCAL_V1:f1")).panels[k].blocking; return JSON.stringify((typeof b === "string" ? JSON.parse(b) : b).objs.map((o) => [o.t, o.x, o.z, o.r, o.sz])); }, k);
+    const tab = (m) => p.click('#b3dModes [data-m="' + m + '"]'), k1 = "shot:s1:1", k2 = "shot:s1:2", wait = () => p.waitForTimeout(1700);
+    const drag = async (dx) => { const b = await p.locator("#cvBlock").boundingBox(), x = b.x + b.width / 2, y = b.y + b.height * 0.55; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx, y + 20, { steps: 6 }); await p.mouse.up(); await wait(); };
+    const same = (a, b, what) => { if(a !== b) throw new Error("expected " + what + "\n" + a + "\n" + b); }, differ = (a, b, what) => { if(a === b) throw new Error("expected " + what); };
+    await p.locator(".card .cap .sub").first().click(); await p.click("#b3dBig"); await p.waitForSelector("#b3dModes button"); await tab("set");
+    await p.selectOption('[data-sel="tp"]', "Kitchen"); await wait();
+    const start = await set(k1); await drag(60); const moved = await set(k1); differ(start, moved, "an unlocked piece to move");
+    await p.click("[data-setlock]"); await expect(p, () => /🔒/.test(document.querySelector('#b3dModes [data-m="set"]').textContent) && !document.querySelector('[data-sel="tp"], [data-sel="ad"]'), "the lock shown and the set's controls gone");
+    await drag(60); await drag(0); await p.keyboard.press("Delete"); await wait(); same(await set(k1), moved, "a locked set to stay put");
+    await p.keyboard.press("Control+z"); await wait(); same(await set(k1), moved, "Undo to leave a locked set alone");
+    await expect(p, () => /set is locked/.test(document.getElementById("sbToastMsg").textContent), "the reason");
+    await p.click("#clearBtn"); await expect(p, () => document.querySelector('.modalBox [data-c="blk"]').disabled, "clearing the 3D to be held back"); await p.click('.modalBox [data-c="cancel"]');
+    await p.keyboard.press("ArrowRight"); await p.waitForTimeout(400); await p.click("#b3dBig"); await p.waitForSelector("#b3dModes button"); await tab("set"); await wait();
+    const second = await set(k2); await drag(60); same(await set(k2), second, "the scene's next shot to be locked too");
+    await p.click("#railBack"); await p.waitForSelector(".lockTag"); await p.reload(); await p.waitForSelector(".lockTag");
+    await p.locator(".card .cap .sub").first().click(); await p.waitForSelector("#b3dModes button"); await p.waitForTimeout(500); await tab("set"); await p.click("[data-setlock]");
+    await drag(60); differ(await set(k1), moved, "the piece to move once unlocked");
+  });
   SHOTS = [];
   await page(browser, "pop-ups: a tick list answers with what's ticked, and Cancel answers no", "/library.html", async (p) => {
     const ask = () => p.evaluate(() => { window.__got = undefined; window.CampUI.pick("Which?", [{ id: "a", label: "A", on: true }, { id: "b", label: "B", on: false }], "Go").then((v) => { window.__got = v; }); });

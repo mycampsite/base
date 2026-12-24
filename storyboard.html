@@ -313,6 +313,7 @@
   #b3dWrap input.figCol::-moz-color-swatch{ border:none; border-radius:50%; }
   #b3dWrap .lockRow{ border:1px solid var(--border); border-radius:8px; padding:2px 10px; margin-bottom:4px; }
   #b3dWrap .lockRow.on{ border-color:var(--accent); background:#2a1d1d; }
+  .lockTag{ display:inline-block; margin-left:8px; padding:2px 7px; border:1px solid var(--border); border-radius:6px; font-size:11px; font-weight:500; color:#e0a0a0; white-space:nowrap; vertical-align:middle; }
   #b3dWrap .locked{ opacity:.4; pointer-events:none; }
   #b3dWrap .hint{ margin:0 0 4px; }
   #b3dWrap .row2{ align-items:center; }
@@ -1020,8 +1021,16 @@ let UND=[],RED=[];
 const snapU=()=>JSON.stringify({o:objs,f:figs,n:tn,op:OPT});
 function pushUndo(){const s=snapU();if(UND[UND.length-1]===s)return;UND.push(s);if(UND.length>80)UND.shift();RED=[];if(HOOK.onPush)HOOK.onPush();hist()}
 function restoreU(s){const d=JSON.parse(s);objs=d.o;figs=d.f;tn=d.n;OPT=d.op;if(!objs.some(o=>o.id===so))so=-1;sel=clamp(sel,0,Math.max(0,figs.length-1));panel();kick()}
-function undo(){if(!UND.length)return;RED.push(snapU());restoreU(UND.pop());hist()}
-function redo(){if(!RED.length)return;UND.push(snapU());restoreU(RED.pop());hist()}
+// Set lock: the board decides it per scene; here it only means the scenery can't change. Figures, camera and light still can.
+let setLk=false;
+const LOCKED_ACTS=['prev','bs','od','ox'],LOCKED_SLIDERS=['sz','r','w','d','y'];
+const toldLocked=()=>{if(HOOK.onLocked)HOOK.onLocked()};
+function setLocked(v){v=!!v;if(v===setLk)return;setLk=v;if(!BOUND)return;so=-1;if(drag&&drag.m==='obj'){drag=null;snapMark=[]}panel();dirty=true;if(cvs&&!raf)raf=requestAnimationFrame(tick)}
+// Would this undo / redo step change the scenery? (ids are renumbered when a shot opens, so they don't count)
+const scenery=a=>JSON.stringify(a.map(o=>Object.assign({},o,{id:0})));
+const heldBack=st=>setLk&&st.length>0&&scenery(JSON.parse(st[st.length-1]).o)!==scenery(objs);
+function undo(){if(!UND.length||heldBack(UND))return;RED.push(snapU());restoreU(UND.pop());hist()}
+function redo(){if(!RED.length||heldBack(RED))return;UND.push(snapU());restoreU(RED.pop());hist()}
 function hist(){if(HOOK.onHistory)HOOK.onHistory()}
 
 /* ---------- camera moves ---------- */
@@ -1079,7 +1088,7 @@ function wire(cv,sig){
   if(drag&&(e.button===1||e.button===2||e.shiftKey)){drag.k='move';return}
   if(drag&&e.altKey){drag.k='look';return}
   if(drag&&OPT.dof&&OPT.focus===-2&&Array.isArray(OPT.fm)){const s=pj(A3(OPT.fm));if(s.d>NEAR&&Math.hypot(s.x-u[0],s.y-u[1])<14){drag={m:'fm',py:OPT.fm[1]};kick();return}}
-  if(mode==='set'){const rv=ray(q),hit=pickObj(rv);if(hit){const o=hit.o,H=cam.position.clone().addScaledVector(rv,hit.t);so=o.id;drag={m:'obj',o,py:H.y,dx:o.x-H.x,dz:o.z-H.z};panel();kick()}return}
+  if(mode==='set'){const rv=ray(q),hit=pickObj(rv);if(hit&&setLk){if(drag)drag.tap=1;else toldLocked();return}if(hit){const o=hit.o,H=cam.position.clone().addScaledVector(rv,hit.t);so=o.id;drag={m:'obj',o,py:H.y,dx:o.x-H.x,dz:o.z-H.z};panel();kick()}return}
   if(mode==='fig'){let f=figs[sel],hd=null;
    if(f){const hh=handlesOf(f,figGeo(figs)[sel]);let bd=16;Object.keys(hh).forEach(k=>{const s=pj(hh[k]),dd=Math.hypot(s.x-u[0],s.y-u[1]);if(s.d>NEAR&&dd<bd){bd=dd;hd=k}})}
    if(!hd){let bi=-1,bd=28;figs.forEach((g,i)=>{const B=body(g);[B.P,B.Ch,B.Hp].forEach(v=>{const s=pj(Lr(g,v)),dd=Math.hypot(s.x-u[0],s.y-u[1]);if(s.d>NEAR&&dd<bd){bd=dd;bi=i}})});if(bi>=0){sel=bi;f=figs[bi];hd='pel';panel()}}
@@ -1095,7 +1104,7 @@ function wire(cv,sig){
   else if(drag.m==='fm'){const h=onY(ray(q),drag.py);if(h){if(!drag.u){pushUndo();drag.u=1}OPT.fm=[h.x,drag.py,h.z]}}
   kick()},{signal:sig});
  const endPtr=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2&&pinch){if(pinch.moved)camEnd();pinch=null}if(!drag||ptrs.size)return;
-  snapMark=[];const wasCam=drag.m==='cam'&&drag.moved>=3;if(drag.m==='cam'&&mode==='set'&&drag.moved<3&&so!==-1)so=-1;drag=null;panel();kick();if(wasCam)camEnd()};
+  snapMark=[];const wasCam=drag.m==='cam'&&drag.moved>=3;if(drag.tap&&!wasCam)toldLocked();if(drag.m==='cam'&&mode==='set'&&drag.moved<3&&so!==-1)so=-1;drag=null;panel();kick();if(wasCam)camEnd()};
  cv.addEventListener('pointerup',endPtr,{signal:sig});cv.addEventListener('pointercancel',endPtr,{signal:sig});
  let wheelT=0;
  // Scroll dollies the camera. A trackpad pinch arrives as a Ctrl+wheel (Chrome, Firefox, Edge) or as Safari's gesture events:
@@ -1145,7 +1154,10 @@ function panel(){if(!pn)return;if(mode==='draw'||!BOUND){pn.innerHTML='';return}
    +sec('dof','Depth of field',chk('dof','Depth of field')+'<div class="row2"><div style="flex:1;min-width:0"><div class="lbl">Aperture</div>'+selBox('fstop',[1.4,2,2.8,4,5.6,8,11,16].map(v=>[v,'f/'+v]),OPT.fstop)+'</div><div style="flex:1;min-width:0"><div class="lbl">Focus on</div>'+selBox('focus',[[-1,'Auto (subject)'],[-2,'Focus marker']].concat(figs.map((p,i)=>[i,p.n])),OPT.focus)+(OPT.focus===-2?'<div class="lbl" style="margin-top:4px">Drag the orange marker on the set</div>':'')+'</div></div>')
    +sec('camMore','Options','<div class="lbl">Drag to</div>'+pills([['orbit','Orbit'],['look','Look'],['move','Move']],'cm',cmode)+'<div class="lbl">Look</div>'+pills([['0','Day'],['1','Night']],'nt',OPT.night?'1':'0')+chk('guides','Thirds guide')+chk('names','Nameplates')+'<div class="lockRow'+(OPT.lock?' on':'')+'">'+chk('lock','Lock camera')+'</div>')}
  else if(mode==='set'){
-  h+='<div class="lbl">Location</div>'+selBox('tp',Object.keys(TPL).concat(Object.keys(customs)),TPL[tn]||customs[tn]?tn:'',TPL[tn]||customs[tn]?'':'Custom')
+  const row='<div class="lockRow'+(setLk?' on':'')+'"><label class="chk"><input type="checkbox" data-setlock="1"'+(setLk?' checked':'')+'> Lock this scene\'s set</label></div>';
+  if(setLk)h='<p class="help hint">'+(OPT.lock?'The camera is locked too.':'Drag anywhere to look around.')+' Figures and light can still be changed.</p>'+row
+   +'<p class="help lockNote">🔒 The set can\'t be moved or changed, in any shot of this scene.</p><div class="pills mt"><button type="button" data-a="sv">Save as location</button></div>';
+  else h+=row+'<div class="lbl">Location</div>'+selBox('tp',Object.keys(TPL).concat(Object.keys(customs)),TPL[tn]||customs[tn]?tn:'',TPL[tn]||customs[tn]?'':'Custom')
    +'<div class="pills mt">'+(HOOK.prevShot&&HOOK.prevShot()?'<button type="button" data-a="prev">Copy previous shot</button>':'')+'<button type="button" data-a="sv">Save as location</button>'+(HOOK.scene&&HOOK.scene()?'<button type="button" data-a="bs" title="Pick a location and add props named in this scene">Build from script</button>':'')+'</div>'
    +'<div class="lbl">Add</div>'+selBox('ad',PAL.map(t=>[t,cap(t)]),'','Add an item…');
   if(o)h+='<div class="lbl">Selected · '+cap(o.t)+'</div>'+sl('Size','sz',0.2,4,0.05,o.sz,o.sz.toFixed(2)+'×',1)+sl('Rotate','r',-180,180,1,ndeg(o.r),ndeg(o.r)+'°',1)
@@ -1174,7 +1186,7 @@ let CLIP=null;
 function copySel(){if(mode==='set'&&so!==-1){const o=objs.find(x=>x.id===so);if(o){CLIP={t:'obj',v:cl(o)};panel();return true}}
  if(mode==='fig'&&figs[sel]){CLIP={t:'fig',v:cl(figs[sel])};panel();return true}return false}
 function pasteClip(){if(!CLIP)return false;
- if(CLIP.t==='obj'&&mode==='set'){pushUndo();const n=cl(CLIP.v);n.id=uid++;if(objs.some(o=>o.t===n.t&&Math.abs(o.x-n.x)<0.05&&Math.abs(o.z-n.z)<0.05)){n.x+=0.5;n.z+=0.5}objs.push(n);so=n.id;panel();kick();return true}
+ if(CLIP.t==='obj'&&mode==='set'){if(setLk){toldLocked();return true}pushUndo();const n=cl(CLIP.v);n.id=uid++;if(objs.some(o=>o.t===n.t&&Math.abs(o.x-n.x)<0.05&&Math.abs(o.z-n.z)<0.05)){n.x+=0.5;n.z+=0.5}objs.push(n);so=n.id;panel();kick();return true}
  if(CLIP.t==='fig'&&mode==='fig'&&figs.length<8){pushUndo();const f=cl(CLIP.v);f.look=-1;
   // Same character pasted into another shot keeps name + colour; a second copy in the same shot becomes someone new.
   if(figs.some(g=>g.n.toLowerCase()===f.n.toLowerCase())){const id=nextIdentity();f.n=id[0];f.col=id[1];f.x+=0.5;f.z+=0.5}
@@ -1184,6 +1196,7 @@ function dupSel(){return copySel()&&pasteClip()}
 function useState(s){objs=cl(s.objs||[]).map(normObj);figs=cl(s.figs||[]).map(normFig);objs.forEach(o=>{o.id=uid++});tn=s.tn||'Custom';if(s.opts)OPT=Object.assign({},OPT0,cl(s.opts));sel=0;so=-1}
 function onPanelClick(e){const b=e.target.closest('button');if(!b)return;act(b.dataset)}
 function act(d){const f=figs[sel],o=objs.find(x=>x.id===so);let camMoved=false;
+ if(setLk&&(d.tp||d.ad||LOCKED_ACTS.includes(d.a))){toldLocked();return}
  if(d.ar){if(HOOK.onRatio)HOOK.onRatio(+d.ar);return}
  if(d.v&&!OPT.lock){const v=VW(d.v);if(v){ct=v;camMoved=true}}
  if(d.cm)cmode=d.cm;
@@ -1208,7 +1221,7 @@ function act(d){const f=figs[sel],o=objs.find(x=>x.id===so);let camMoved=false;
  if(a==='ps'){pasteClip();return}
  if(a==='fx'&&f){pushUndo();removeFig(sel)}
  panel();kick();if(camMoved)camEnd()}
-function onPanelInput(e){const el=e.target,k=el.dataset.k;if(el.dataset.fc&&figs[sel]){figs[sel].col=el.value;kick();return}if(!k)return;if(OPT.lock&&['mm','cy','dol','roll','pan','tilt'].includes(k))return;const v=+el.value,out=el.nextElementSibling,f=figs[sel],o=objs.find(x=>x.id===so);
+function onPanelInput(e){const el=e.target,k=el.dataset.k;if(el.dataset.fc&&figs[sel]){figs[sel].col=el.value;kick();return}if(!k)return;if(OPT.lock&&['mm','cy','dol','roll','pan','tilt'].includes(k))return;if(setLk&&LOCKED_SLIDERS.includes(k))return;const v=+el.value,out=el.nextElementSibling,f=figs[sel],o=objs.find(x=>x.id===so);
  if(k==='mm'){const mm=vToMm(v);ct.fov=fovOf(mm);out.textContent=Math.round(mm)+'mm'}
  else if(k==='cy'){ct.t[1]+=v-ct.p[1];ct.p[1]=v;out.textContent=v.toFixed(2)+' m'}
  else if(k==='dol'){const q=V(ct.p[0]-ct.t[0],ct.p[1]-ct.t[1],ct.p[2]-ct.t[2]).normalize().multiplyScalar(v);ct.p=[ct.t[0]+q.x,Math.max(0.03,ct.t[1]+q.y),ct.t[2]+q.z];out.textContent=v.toFixed(1)+' m'}
@@ -1225,6 +1238,7 @@ function onPanelInput(e){const el=e.target,k=el.dataset.k;if(el.dataset.fc&&figs
  kick()}
 function onPanelChange(e){const el=e.target;if(el.dataset.sel){if(el.value!=='')act({[el.dataset.sel]:el.value});return}if(el.dataset.k&&['mm','cy','dol','roll','pan','tilt'].includes(el.dataset.k)){camEnd();return}
  if(el.dataset.fc){return}
+ if(el.dataset.setlock){if(HOOK.onSetLock)HOOK.onSetLock(el.checked);return}
  if(el.dataset.o){pushUndo();OPT[el.dataset.o]=el.checked;if(el.dataset.o==='lock')panel();kick();return}
  if(el.dataset.n&&figs[sel]){const v=el.value.trim().slice(0,24);if(v&&v!==figs[sel].n){pushUndo();const c=castOf(v);figs[sel].n=c?c.n:v;if(c)figs[sel].col=c.col;if(figs[sel].h===1)figs[sel].h=kidH(figs[sel].n)}panel();kick()}}
 
@@ -1286,7 +1300,7 @@ function setRatio(r){A=r;W=LH*A;resize()}
 // Static render for board thumbnails and print (Batch C uses this).
 function renderTo(canvas,s,ratio){if(!s)return;const c=canvas.getContext('2d');const sv={CW,CH};
  render(c,canvas.width,canvas.height,{cam:s.cam||CAM0,figs:(s.figs||[]).map(normFig),objs:(s.objs||[]).map(normObj),sel:-1,so:-1,mode:'cam',opts:Object.assign({},OPT0,s.opts||{}),thumb:true});CW=sv.CW;CH=sv.CH}
-return {replaceState,busy,buildFromScript,locFor,propsIn,setInteractive,setCast,copy:copySel,paste:pasteClip,duplicate:dupSel,hasClip:()=>!!CLIP,setLocations:o=>{customs=o&&typeof o==='object'?cl(o):{}},newState,mount,unmount,setMode,setRatio,key,undo,redo,readShot,applyShot,canUndo:()=>UND.length>0,canRedo:()=>RED.length>0,renderTo,isMounted:()=>!!BOUND,mode:()=>mode};
+return {setLocked,undoLocked:()=>heldBack(UND),redoLocked:()=>heldBack(RED),replaceState,busy,buildFromScript,locFor,propsIn,setInteractive,setCast,copy:copySel,paste:pasteClip,duplicate:dupSel,hasClip:()=>!!CLIP,setLocations:o=>{customs=o&&typeof o==='object'?cl(o):{}},newState,mount,unmount,setMode,setRatio,key,undo,redo,readShot,applyShot,canUndo:()=>UND.length>0,canRedo:()=>RED.length>0,renderTo,isMounted:()=>!!BOUND,mode:()=>mode};
 }
 window.SB3D={
  ready(){if(API)return Promise.resolve(API);if(loading)return loading;
@@ -1391,6 +1405,7 @@ window.SB3D={
     view:"overview", curShotKey:"", tool:"pencil", color:"#2a2a28", weight:3, activeLayer:"line",
     searchQuery:"", statusFilter:"", zoom:1,
     redo:{},   // shotKey (fbKey'd) -> strokes you undid, newest last
+    setLocks:{},    // scenes whose 3D set is locked: sceneKey (fbKey'd) -> true
     blockSets:{},   // "Save as location" sets, shared by every shot on this board
     drawOn:false,   // a drawing tool is picked: the canvas draws, whatever tab the panel is on
     onion:false,    // ghost of the previous shot over the canvas
@@ -1458,7 +1473,7 @@ window.SB3D={
       Object.keys(S.panelsCache).forEach((k) => {
         const raw = panelToRaw(S.panelsCache[k]); if(raw) panels[k] = raw;
       });
-      try{ localStorage.setItem(localKey(), JSON.stringify({ aspect: S.ratio, order: S.order, panels, blockSets: S.blockSets })); setStatus("Saved on this device"); }
+      try{ localStorage.setItem(localKey(), JSON.stringify({ aspect: S.ratio, order: S.order, panels, blockSets: S.blockSets, setLocks: S.setLocks })); setStatus("Saved on this device"); }
       catch(_e){ setStatus("Couldn't save on this device (browser storage is full or blocked).", true); }
     }
   }
@@ -1548,6 +1563,7 @@ window.SB3D={
         S.panelsCache = normalizePanels(val.panels || {}, S.ratio);
         S.order = val.order || {};
         S.blockSets = parseBlob(val.blockSets) || {};
+        S.setLocks = val.setLocks || {};
       }catch(_e){}
     }else{
       const local = loadLocalBoard();
@@ -1556,6 +1572,7 @@ window.SB3D={
         S.panelsCache = normalizePanels(local.panels || {}, S.ratio);
         S.order = local.order || {};
         S.blockSets = parseBlob(local.blockSets) || {};
+        S.setLocks = local.setLocks || {};
       }
     }
     applyNames();
@@ -1766,6 +1783,10 @@ window.SB3D={
     S.boardRef.child("blockSets").on("value", (sn) => {
       const v = parseBlob(sn.val()) || {}; if(JSON.stringify(v) === JSON.stringify(S.blockSets)) return;
       S.blockSets = v; if(window.SB3D && SB3D.loaded()) SB3D.setLocations(v);
+    });
+    S.boardRef.child("setLocks").on("value", (sn) => {
+      const v = sn.val() || {}; if(JSON.stringify(v) === JSON.stringify(S.setLocks)) return;
+      S.setLocks = v; applySetLocks();
     });
     S.boardRef.child("lock").on("value", (sn) => onLock(sn.val()));
     // in-progress strokes and 3D from other people
@@ -2785,6 +2806,7 @@ window.SB3D={
       section.appendChild(grid);
       scroll.appendChild(section);
     });
+    applySetLocks();
     wireOverviewScrollSpy();
     applyFilter();
   }
@@ -3658,6 +3680,7 @@ window.SB3D={
       const cvNow = document.getElementById("cvBlock"); if(!cvNow) return;
       api.setLocations(S.blockSets);
       api.setCast(boardCast());
+      api.setLocked(setLockedFor(shotKey));
       api.mount({
         canvas: cvNow, panel: document.getElementById("b3dWrap"), state: panelData(shotKey).blocking,
         ratio: S.ratio, mode: S.mode3d, interactive: !S.drawOn,
@@ -3670,6 +3693,8 @@ window.SB3D={
         onHistory: () => updateUndoState(),
         onInfo: (t) => setShotTag(t),
         onPush: () => noteAction(shotKey, "3d"),
+        onSetLock: (on) => lockSet(shotKey, on),
+        onLocked: () => tellSetLocked(shotKey),
         onLocations: (sets) => saveBlockSets(sets),
         onRatio: (r) => setBoardRatio(r)
       });
@@ -3761,6 +3786,33 @@ window.SB3D={
     sent(S.boardRef.child("blockSets").set(JSON.stringify(S.blockSets)))
       .catch((err) => setStatus("Saved location not stored in the cloud (" + ((err && err.message) || err) + ").", true));
   }
+  /* ---------------- Set lock (per scene) ----------------
+     Every shot has its own copy of the set, so the lock sits on the scene and covers all of them, shots added later too.
+     Kept beside the drawings (setLocks/<scene>) and shared live. It guards against slips: anyone on the board can turn it off. */
+  function setLockKey(shotKey){ const sh = S.shots.find((x) => x.key === shotKey); return sh ? fbKey(sceneKeyOf(sh.scene)) : ""; }
+  function setLockedFor(shotKey){ return !!S.setLocks[setLockKey(shotKey)]; }
+  function lockSet(shotKey, on){
+    const k = setLockKey(shotKey); if(!k) return;
+    if(on) S.setLocks[k] = true; else delete S.setLocks[k];
+    applySetLocks();
+    if(!S.boardRef){ saveLocalBoard(); return; }
+    sent(S.boardRef.child("setLocks/" + k).set(on ? true : null))
+      .catch((err) => setStatus("The set lock wasn't saved to the cloud (" + ((err && err.message) || err) + ").", true));
+  }
+  function tellSetLocked(shotKey){ notify("This scene's set is locked.", false, 5000, { label: "Unlock", go: () => lockSet(shotKey, false) }); }
+  // Shows the locks as they are now, on whichever view is open
+  function applySetLocks(){
+    if(S.view === "focus"){
+      if(window.SB3D && SB3D.loaded()) SB3D.setLocked(setLockedFor(S.curShotKey));
+      buildModeGroup(); return;
+    }
+    S.scenes.forEach((sc) => {
+      const h = document.querySelector("#scene-" + sc.n + " .sceneHead .h"); if(!h) return;
+      const on = !!S.setLocks[fbKey(sceneKeyOf(sc.n))], tag = h.querySelector(".lockTag");
+      if(on && !tag){ const t = document.createElement("span"); t.className = "lockTag"; t.textContent = "🔒 Set locked"; t.title = "The 3D set can't be moved in this scene's shots. Unlock it on a shot's Set tab."; h.append(" ", t); }
+      else if(!on && tag) tag.remove();
+    });
+  }
   function setMode3d(m){
     S.mode3d = m;
     if(m !== "draw" && S.drawOn){ S.drawOn = false; buildToolbar(); }
@@ -3775,10 +3827,10 @@ window.SB3D={
     const on = blockingOn(S.curShotKey);
     g.style.display = on ? "flex" : "none";
     if(!on){ g.innerHTML = ""; return; }
-    const modes = [["draw","Shot"],["cam","Camera"],["set","Set"],["fig","Figures"]];
+    const modes = [["draw","Shot"],["cam","Camera"],["set", setLockedFor(S.curShotKey) ? "🔒 Set" : "Set"],["fig","Figures"]];
     // Update in place when the tabs already exist: rebuilding them mid-click swallowed the click.
     if(g.querySelectorAll("button").length === modes.length){
-      g.querySelectorAll("button").forEach((b) => { const on = S.mode3d === b.dataset.m; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on); });
+      g.querySelectorAll("button").forEach((b, i) => { if(b.textContent !== modes[i][1]) b.textContent = modes[i][1]; const on = S.mode3d === b.dataset.m; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on); });
       return;
     }
     g.innerHTML = modes.map(([id, label]) => `<button type="button" data-m="${id}" class="${S.mode3d === id ? "active" : ""}" aria-pressed="${S.mode3d === id}">${label}</button>`).join("");
@@ -3806,13 +3858,16 @@ window.SB3D={
     const k = fbKey(S.curShotKey), h = __hist[k] || [];
     let kind = h.length ? h[h.length - 1] : (Object.keys(panelData(S.curShotKey).strokes || {}).length ? "ink" : "3d");
     if(kind === "3d" && !(blockLive() && SB3D.canUndo())) kind = "ink";
+    if(kind === "3d" && SB3D.undoLocked()){ tellSetLocked(S.curShotKey); return; }
     if(h.length) h.pop();
     if(kind === "3d"){ SB3D.undo(); (__histRedo[k] = __histRedo[k] || []).push("3d"); updateUndoState(); }
     else { const had = Object.keys(panelData(S.curShotKey).strokes || {}).length; undoLastStroke(); if(had) (__histRedo[k] = __histRedo[k] || []).push("ink"); }
   }
   function redoAny(){
     const k = fbKey(S.curShotKey), r = __histRedo[k] || [];
-    const kind = r.length ? r.pop() : (in3dEdit() ? "3d" : "ink");
+    const kind = r.length ? r[r.length - 1] : (in3dEdit() ? "3d" : "ink");
+    if(kind === "3d" && blockLive() && SB3D.redoLocked()){ tellSetLocked(S.curShotKey); return; }
+    r.pop();
     if(kind === "3d"){ if(blockLive()) SB3D.redo(); (__hist[k] = __hist[k] || []).push("3d"); updateUndoState(); }
     else { (__hist[k] = __hist[k] || []).push("ink"); redoStroke(); }
   }
@@ -4049,7 +4104,7 @@ window.SB3D={
   /* ---------------- Clear shot (drawing + 3D blocking), with Undo ---------------- */
   function clearShot(){
     const k = S.curShotKey, p = panelData(k);
-    const n = Object.keys(p.strokes || {}).length, hasBlk = !!(p.blocking && p.blocking.objs);
+    const n = Object.keys(p.strokes || {}).length, hasBlk = !!(p.blocking && p.blocking.objs), held = hasBlk && setLockedFor(k);
     if(!n && !hasBlk){ notify("Nothing to clear on this shot."); return; }
     const shade = document.createElement("div");
     shade.className = "modalShade";
@@ -4058,8 +4113,8 @@ window.SB3D={
       <div class="hint">Choose what to remove. Undo brings it back straight after.</div>
       <div class="clearOpts">
         <button class="btn" data-c="ink" type="button"${n ? "" : " disabled"}><b>Drawing</b><small>${n} stroke${n === 1 ? "" : "s"}</small></button>
-        <button class="btn" data-c="blk" type="button"${hasBlk ? "" : " disabled"}><b>3D blocking</b><small>${hasBlk ? "Set, figures &amp; camera" : "None"}</small></button>
-        <button class="btn primary" data-c="both" type="button"${n && hasBlk ? "" : " disabled"}><b>Both</b><small>Back to a blank page</small></button>
+        <button class="btn" data-c="blk" type="button"${hasBlk && !held ? "" : " disabled"}><b>3D blocking</b><small>${held ? "The set is locked" : hasBlk ? "Set, figures &amp; camera" : "None"}</small></button>
+        <button class="btn primary" data-c="both" type="button"${n && hasBlk && !held ? "" : " disabled"}><b>Both</b><small>Back to a blank page</small></button>
       </div>
       <div class="modalBtns"><button class="btn" data-c="cancel" type="button">Cancel</button></div>
     </div>`;
