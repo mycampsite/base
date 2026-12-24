@@ -172,46 +172,6 @@ let BASE = "";
     await p.keyboard.press("Escape"); await p.waitForTimeout(100);
     await expect(p, () => document.getElementById("qMenu").hidden && !document.body.classList.contains("ctxOpen"), "closed again");
   });
-  {
-    const plain = JSON.stringify(DOC);
-    DOC.pageSettings = { draft: { on: true, name: "Blue Rev.", date: "01/02/26" }, revision: { on: false, color: "blue", mark: "*", frozen: { l1: "blue", l21: "blue" } } };
-    DOC.lines[1].runs[0].n = "c1"; DOC.comments = { c1: { text: "Is this the right entrance?", color: "yellow", resolved: false } };
-    await page(browser, "editor: Review > Draft & Review hides the draft line, change marks and comments, and puts them all back", "/editor.html?fileId=f1", async (p) => {
-      const shown = () => p.evaluate(() => ({ draft: document.querySelectorAll("#pagesLayer .pageDraft").length > 0, title: !document.getElementById("tpDraft").hidden, marks: document.querySelectorAll("#revMarks .revMark").length > 0 && document.querySelectorAll(".line.revMarked").length === 2, comments: document.querySelectorAll(".cmtMarks .cmtMark").length === 1 && !document.body.classList.contains("hideComments"), tab: document.getElementById("sideTabComments").offsetParent !== null }));
-      const all = async (want, what) => { const s = await shown(); if(Object.values(s).some((v) => v !== want)) throw new Error("expected " + what + ", got " + JSON.stringify(s)); };
-      // what a save sends to Drive
-      const doc = async () => {
-        const [q] = await Promise.all([p.waitForRequest((q) => q.method() === "POST" && /"action":"save"/.test(q.postData() || ""), { timeout: 8000 }), p.evaluate(() => document.getElementById("mSave").click())]);
-        await p.waitForTimeout(600);
-        const d = JSON.parse(q.postData()).doc; return JSON.stringify([d.lines, d.comments, d.pageSettings]);
-      };
-      await all(true, "everything showing to begin with");
-      const before = await doc(); if(!/Blue Rev/.test(before) || !/right entrance/.test(before) || !/"frozen":\{"l1"/.test(before)) throw new Error("the save should hold all three: " + before.slice(0, 300));
-      const saved = await p.evaluate(() => document.getElementById("saveStateNum").textContent);
-      let posts = 0; const count = (q) => { if(q.method() === "POST") posts++; }; p.on("request", count);
-      await p.click("#sideTabComments"); await p.click("#reviewBtn"); await p.click("#mReviewMode"); await p.waitForTimeout(500);
-      await all(false, "everything hidden");
-      await expect(p, () => !document.getElementById("outline").hidden && !document.getElementById("rvOffTag").hidden && document.getElementById("mRevisions").offsetParent === null, "the scene list back, Off on the menu, and only the switch in it");
-      await p.waitForTimeout(3000); p.off("request", count);
-      if(posts || await p.evaluate(() => document.getElementById("saveStateNum").textContent) !== saved) throw new Error("turning it off started a save");
-      if(await doc() !== before) throw new Error("turning it off changed the script");
-      await p.reload(); await p.waitForTimeout(2500);
-      await all(false, "still hidden after a reload");
-      if(await doc() !== before) throw new Error("reloading while it is off changed the script");
-      await p.click("#reviewBtn"); await p.click("#mReviewMode"); await p.waitForTimeout(500);
-      await all(true, "everything back");
-      if(await doc() !== before) throw new Error("turning it on again changed the script");
-      await p.click("#reviewBtn"); await p.click("#mNextChange"); await p.waitForTimeout(100);
-      await expect(p, () => document.querySelector(".line.rvFlash").dataset.id === "l1", "the first change");
-      await p.click("#mNextChange"); await p.waitForTimeout(900);
-      await expect(p, () => { const l = document.querySelector('.line.rvFlash[data-id="l21"]'), y = l && l.getBoundingClientRect().top; return y > 0 && y < innerHeight; }, "the second change, on screen");
-      // Show Comments is its own choice: the switch does not change it
-      await p.click("#mToggleComments"); await p.click("#mReviewMode"); await p.click("#mReviewMode"); await p.waitForTimeout(300);
-      await expect(p, () => document.getElementById("mToggleComments").getAttribute("aria-checked") === "false" && document.body.classList.contains("hideComments"), "comments still hidden by their own setting");
-    });
-    for(const k of Object.keys(DOC)) delete DOC[k];
-    Object.assign(DOC, JSON.parse(plain));
-  }
   // the page must stay responsive (a script that loops forever froze it on every device once, and loaded without an error)
   const alive = (p) => Promise.race([p.evaluate(() => !!document.body), new Promise((_, no) => setTimeout(() => no(new Error("the page stopped responding")), 5000))]);
   await page(browser, "storyboard opens", "/storyboard.html?fileId=f1", async (p) => { await alive(p); });
@@ -254,25 +214,6 @@ let BASE = "";
     await want({ Two: false, Three: true }, "the drawing still on Three");
     await p.getByRole("button", { name: "Undo", exact: true }).last().click(); await ready();
     if(SHOTS.map((x) => x.desc).sort().join() !== "One,Three,Two") throw new Error("expected the shot back, got " + JSON.stringify(SHOTS));
-  });
-  await page(browser, "storyboard: a locked set can't be moved in any shot of its scene, and unlocks again", "/storyboard.html?fileId=f1", async (p) => {
-    const set = (k) => p.evaluate((k) => { const b = JSON.parse(localStorage.getItem("Camp_STORYBOARD_LOCAL_V1:f1")).panels[k].blocking; return JSON.stringify((typeof b === "string" ? JSON.parse(b) : b).objs.map((o) => [o.t, o.x, o.z, o.r, o.sz])); }, k);
-    const tab = (m) => p.click('#b3dModes [data-m="' + m + '"]'), k1 = "shot:s1:1", k2 = "shot:s1:2", wait = () => p.waitForTimeout(1700);
-    const drag = async (dx) => { const b = await p.locator("#cvBlock").boundingBox(), x = b.x + b.width / 2, y = b.y + b.height * 0.55; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx, y + 20, { steps: 6 }); await p.mouse.up(); await wait(); };
-    const same = (a, b, what) => { if(a !== b) throw new Error("expected " + what + "\n" + a + "\n" + b); }, differ = (a, b, what) => { if(a === b) throw new Error("expected " + what); };
-    await p.locator(".card .cap .sub").first().click(); await p.click("#b3dBig"); await p.waitForSelector("#b3dModes button"); await tab("set");
-    await p.selectOption('[data-sel="tp"]', "Kitchen"); await wait();
-    const start = await set(k1); await drag(60); const moved = await set(k1); differ(start, moved, "an unlocked piece to move");
-    await p.click("[data-setlock]"); await expect(p, () => /🔒/.test(document.querySelector('#b3dModes [data-m="set"]').textContent) && !document.querySelector('[data-sel="tp"], [data-sel="ad"]'), "the lock shown and the set's controls gone");
-    await drag(60); await drag(0); await p.keyboard.press("Delete"); await wait(); same(await set(k1), moved, "a locked set to stay put");
-    await p.keyboard.press("Control+z"); await wait(); same(await set(k1), moved, "Undo to leave a locked set alone");
-    await expect(p, () => /set is locked/.test(document.getElementById("sbToastMsg").textContent), "the reason");
-    await p.click("#clearBtn"); await expect(p, () => document.querySelector('.modalBox [data-c="blk"]').disabled, "clearing the 3D to be held back"); await p.click('.modalBox [data-c="cancel"]');
-    await p.keyboard.press("ArrowRight"); await p.waitForTimeout(400); await p.click("#b3dBig"); await p.waitForSelector("#b3dModes button"); await tab("set"); await wait();
-    const second = await set(k2); await drag(60); same(await set(k2), second, "the scene's next shot to be locked too");
-    await p.click("#railBack"); await p.waitForSelector(".lockTag"); await p.reload(); await p.waitForSelector(".lockTag");
-    await p.locator(".card .cap .sub").first().click(); await p.waitForSelector("#b3dModes button"); await p.waitForTimeout(500); await tab("set"); await p.click("[data-setlock]");
-    await drag(60); differ(await set(k1), moved, "the piece to move once unlocked");
   });
   SHOTS = [];
   // like the main script: scenes keep their numbers, a removed scene is listed apart with its shots

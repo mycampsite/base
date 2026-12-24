@@ -275,7 +275,7 @@
     pointer-events:none;
   }
 
-  /* Draft name & date (Review > Draft): title page bottom-right, and top of every page */
+  /* Draft name & date (Format > Pages): title page bottom-right, and top of every page */
   .tpDraft{
     position:absolute; right: calc(var(--m-right-mm) * 1mm); bottom: calc(var(--m-bot-mm) * 1mm); min-height: calc(24 * 1mm);
     text-align:right; font-family: var(--font-stack); font-size: calc(var(--font-size-pt) * 1pt);
@@ -547,25 +547,6 @@
   .revList{ display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; margin-top:8px; }
   .revList button{ font:inherit; font-size:12.5px; color:inherit; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.13); border-radius:8px; height:32px; padding:0 8px; cursor:pointer; display:flex; align-items:center; gap:7px; }
   .revList button.on{ background:rgba(255,255,255,.18); border-color:rgba(255,255,255,.55); }
-  /* Review menu: the Draft & Review switch */
-  .rvOffTag{ margin-left:5px; padding:1px 5px; border-radius:6px; font-size:10px; font-weight:700; background:rgba(242,201,76,.18); color:#f2c94c; }
-  :root[data-theme="light"] .rvOffTag{ background:rgba(150,105,0,.12); color:#7a5600; }
-  .rvSwitch{ flex:none; position:relative; width:30px; height:18px; border-radius:9px; background:rgba(128,128,128,.45); transition:background .15s; }
-  .rvSwitch::after{ content:""; position:absolute; left:2px; top:2px; width:14px; height:14px; border-radius:50%; background:#fff; transition:transform .15s; }
-  #mReviewMode[aria-checked="true"] .rvSwitch{ background:#3f9d63; }
-  #mReviewMode[aria-checked="true"] .rvSwitch::after{ transform:translateX(12px); }
-  .rvNote{ max-width:250px; padding:0 10px 8px; font-size:12px; line-height:1.4; color:var(--uiMuted); }
-  .rvCount{ font-size:12px; color:var(--uiMuted); }
-  #menu-review{ min-width:250px; }
-  #menu-review .item:disabled{ opacity:.45; cursor:default; }
-  @media (max-width: 760px){   /* no room for the word: a dot on the menu name */
-    .menubar{ gap:2px !important; }
-    #reviewBtn{ position:relative; }
-    .rvOffTag{ position:absolute; top:0; right:0; width:6px; height:6px; margin:0; padding:0; border-radius:50%; font-size:0; background:#f2c94c; }
-  }
-  body.reviewOff #sideTabComments, body.reviewOff #sideTabResolved, body.reviewOff .cmtAddBtn{ display:none; }
-  #scriptEditor .line.rvFlash{ animation: rvFlash 1.8s ease-out; border-radius:2px; }
-  @keyframes rvFlash{ 0%, 40%{ background:rgba(242,201,76,.45); } 100%{ background:transparent; } }
   .revInfo{ font-size:12.5px; color:rgba(255,255,255,.65); margin-top:10px; line-height:1.5; }
   .revInfo b{ color:#fff; }
   .revBtns{ display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
@@ -2370,8 +2351,17 @@ body.ctxOpen #smartMenu, body.ctxOpen #charMenu, body.ctxOpen #sceneLocMenu, bod
                 <span class="label">Automatic (CONT'D)</span>
                 <span class="tick" aria-hidden="true">✓</span>
               </button>
+              <div class="sep"></div>
+              <button class="item itemToggle" id="mToggleDraft" role="menuitemcheckbox" aria-checked="false" type="button">
+                <span class="label">Show Draft Name &amp; Date</span>
+                <span class="tick" aria-hidden="true"></span>
+              </button>
+              <button class="item" id="mEditDraft" type="button">Edit Draft Name &amp; Date…</button>
             </div>
           </div>
+          <div class="sep"></div>
+          <div class="menuGroup" aria-hidden="true">Review</div>
+          <button class="item itemToggle" id="mRevisions" role="menuitemcheckbox" aria-checked="false" type="button"><span class="label">Revisions…</span><span class="tick" aria-hidden="true"></span></button>
         </div>
       </div>
 
@@ -2390,6 +2380,10 @@ body.ctxOpen #smartMenu, body.ctxOpen #charMenu, body.ctxOpen #sceneLocMenu, bod
           <button class="item itemToggle" id="mPhotocopy" role="menuitemcheckbox" aria-checked="false" type="button"><span class="label">Photocopy Look…</span><span class="tick" aria-hidden="true"></span></button>
           <div class="sep"></div>
           <div class="menuGroup" aria-hidden="true">Show in script</div>
+          <button class="item itemToggle" id="mToggleComments" role="menuitemcheckbox" aria-checked="true" type="button">
+            <span class="label">Show Comments</span>
+            <span class="tick" aria-hidden="true">✓</span>
+          </button>
           <button class="item itemToggle" id="mToggleTags" role="menuitemcheckbox" aria-checked="false" type="button" title="Colour every breakdown tag in the script, suggestions included (Ctrl/Cmd+Alt+T)">
             <span class="label">Show Breakdown Tags</span>
             <span class="tick" aria-hidden="true"></span>
@@ -2400,39 +2394,6 @@ body.ctxOpen #smartMenu, body.ctxOpen #charMenu, body.ctxOpen #sceneLocMenu, bod
           </button>
           <div class="sep"></div>
           <button class="item" id="mShortcuts" type="button">Keyboard Shortcuts</button>
-        </div>
-      </div>
-
-      <div class="menu">
-        <button class="menuBtn" id="reviewBtn" data-menu="review" aria-expanded="false" type="button">Review<span class="rvOffTag" id="rvOffTag" hidden>Off</span></button>
-        <div class="dropdown" id="menu-review" role="menu">
-          <button class="item itemToggle" id="mReviewMode" role="menuitemcheckbox" aria-checked="true" type="button">
-            <span class="label">Draft &amp; Review</span>
-            <span class="rvSwitch" aria-hidden="true"></span>
-          </button>
-          <div class="rvNote" id="rvNote"></div>
-          <div id="rvItems">
-            <div class="sep"></div>
-            <div class="menuGroup" aria-hidden="true">Draft</div>
-            <button class="item itemToggle" id="mToggleDraft" role="menuitemcheckbox" aria-checked="false" type="button">
-              <span class="label">Show Draft Name &amp; Date</span>
-              <span class="tick" aria-hidden="true"></span>
-            </button>
-            <button class="item" id="mEditDraft" type="button">Edit Draft Name &amp; Date…</button>
-            <button class="item" id="mReviewSaveDraft" type="button">Save draft (keep a PDF)…</button>
-            <button class="item" id="mReviewVersions" type="button">Version History…</button>
-            <div class="sep"></div>
-            <div class="menuGroup" aria-hidden="true">Changes</div>
-            <button class="item itemToggle" id="mRevisions" role="menuitemcheckbox" aria-checked="false" type="button"><span class="label">Revisions…</span><span class="tick" aria-hidden="true"></span></button>
-            <button class="item itemToggle" id="mNextChange" type="button"><span class="label">Next Change</span><span class="rvCount" aria-hidden="true"></span></button>
-            <div class="sep"></div>
-            <div class="menuGroup" aria-hidden="true">Comments</div>
-            <button class="item itemToggle" id="mToggleComments" role="menuitemcheckbox" aria-checked="true" type="button">
-              <span class="label">Show Comments</span>
-              <span class="tick" aria-hidden="true">✓</span>
-            </button>
-            <button class="item itemToggle" id="mNextComment" type="button"><span class="label">Next Comment</span><span class="rvCount" aria-hidden="true"></span></button>
-          </div>
         </div>
       </div>
 
@@ -3088,7 +3049,7 @@ document.addEventListener("keydown", (e) => {
 // File actions route to Project A's authoritative buttons (hidden)
 function click(id){ const el=document.getElementById(id); if(el) el.click(); }
 document.getElementById("mNew")?.addEventListener("click",()=>{ closeMenus(); click("newBtn"); });
-for(const id of ["mVersions", "mReviewVersions"]) document.getElementById(id)?.addEventListener("click",()=>{ closeMenus(); window.__scriptyOpenVersions && window.__scriptyOpenVersions(); });
+document.getElementById("mVersions")?.addEventListener("click",()=>{ closeMenus(); window.__scriptyOpenVersions && window.__scriptyOpenVersions(); });
 document.getElementById("mImportScript")?.addEventListener("click",()=>{ closeMenus(); window.__scriptyImportScript && window.__scriptyImportScript(); });
 document.getElementById("mExportFDX")?.addEventListener("click",()=>{ closeMenus(); window.__scriptyExportFDX && window.__scriptyExportFDX(); });
 document.getElementById("mExportFountain")?.addEventListener("click",()=>{ closeMenus(); window.__scriptyExportFountain && window.__scriptyExportFountain(); });
@@ -3099,7 +3060,7 @@ document.getElementById("mExportProdDocs")?.addEventListener("click",()=>{ close
 document.getElementById("mSave")?.addEventListener("click",()=>{ closeMenus(); click("saveBtn"); });
 document.getElementById("mPrint")?.addEventListener("click",()=>{ closeMenus(); click("printBtn"); });
 document.getElementById("mPDF")?.addEventListener("click",()=>{ closeMenus(); click("pdfBtn"); });
-for(const id of ["mSaveDraft", "mReviewSaveDraft"]) document.getElementById(id)?.addEventListener("click",()=>{ closeMenus(); window.__scriptySaveDraft && window.__scriptySaveDraft(); });
+document.getElementById("mSaveDraft")?.addEventListener("click",()=>{ closeMenus(); window.__scriptySaveDraft && window.__scriptySaveDraft(); });
 
   // Library / Cloud routing (index.html)
   document.getElementById("mLibrary")?.addEventListener("click",()=>{
@@ -4639,9 +4600,7 @@ function gatherDocument_(){
     for(const el of ed.querySelectorAll(".line.revMarked")){ el.classList.remove("revMarked"); delete el.dataset.rev; }
     const marks = (__REV.base || Object.keys(__REV.frozen).length) ? __revCompute() : new Map();
     __revLastCount = marks.size;
-    const next = document.getElementById("mNextChange");
-    if(next){ next.disabled = !marks.size; next.querySelector(".rvCount").textContent = marks.size || ""; }
-    if(!marks.size || __reviewOff){ layer.innerHTML = ""; return; }
+    if(!marks.size){ layer.innerHTML = ""; return; }
     for(const [p, col] of marks) for(const el of p.els){ el.classList.add("revMarked"); el.dataset.rev = col; }
     if(document.body.classList.contains("phoneView")){ layer.innerHTML = ""; return; }
     const s = window.__SCRIPTY_VIEW_SCALE || 1;
@@ -4987,34 +4946,6 @@ function gatherDocument_(){
   }
   window.__scriptyPhotocopy = { get: __getPhotocopy, set: __setPhotocopy, preview: (p) => { __PC_VIEW = __normPhotocopy(p); __pcApply(); }, presets: __PC_PRESETS, norm: __normPhotocopy };
 
-  // ----- Draft & Review switch (Review menu) -----
-  // Off hides the draft line, the change marks and the comments for this person, on this device, on screen and in
-  // PDFs. It is only a view: nothing in the script changes, and revision tracking carries on underneath.
-  const __REVIEW_KEY = "SCRIPTY_REVIEW_OFF_V1";
-  let __reviewOff = false; try{ __reviewOff = localStorage.getItem(__REVIEW_KEY) === "1"; }catch(_e){}
-  function __syncReviewMenu(){
-    const on = !__reviewOff;
-    document.body.classList.toggle("reviewOff", !on);
-    const byId = (id) => document.getElementById(id);
-    if(!byId("mReviewMode")) return;
-    byId("mReviewMode").setAttribute("aria-checked", on ? "true" : "false");
-    byId("rvOffTag").hidden = on;
-    byId("rvItems").hidden = !on;
-    byId("rvNote").textContent = on ? "Draft name, change marks and comments."
-      : "Hidden for you, on screen and in PDFs. Nothing is deleted, and changes are still tracked.";
-  }
-  function __setReviewOn(on){
-    __reviewOff = !on;
-    try{ localStorage.setItem(__REVIEW_KEY, on ? "0" : "1"); }catch(_e){}
-    __syncReviewMenu();
-    __setDraft(__getDraft(), { silent:true });
-    try{ buildPageBackgrounds(); }catch(_e){}
-    __revDraw();
-    try{ window.__scriptyComments.syncView(); }catch(_e){}
-  }
-  window.__scriptyReview = { isOn: () => !__reviewOff, set: __setReviewOn };
-  __syncReviewMenu();
-
   // ----- Draft name & date -----
   let __DRAFT = { on:false, name:"", date:"" };
   function __getDraft(){ return { on: !!__DRAFT.on, name: String(__DRAFT.name || ""), date: String(__DRAFT.date || "") }; }
@@ -5030,7 +4961,7 @@ function gatherDocument_(){
     if(tp){
       const lines = [__DRAFT.name.trim(), __DRAFT.date.trim()].filter(Boolean);
       tp.textContent = lines.join("\n");
-      tp.hidden = __reviewOff || !(__DRAFT.on && lines.length);
+      tp.hidden = !(__DRAFT.on && lines.length);
     }
     const mi = document.getElementById("mToggleDraft");
     if(mi){
@@ -6406,7 +6337,7 @@ function snapshot(reason="edit"){
         pageNumHTML = `<div class="pageNumber">${i+1}.</div>`;
       }
 
-      const dl = __reviewOff ? "" : __draftLabel();
+      const dl = __draftLabel();
       const draftHTML = dl ? `<div class="pageDraft">${dl.replace(/[&<>]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c]))}</div>` : "";
       const wmHTML = (__WM.on && __WM.screen) ? __wmLayerHTML() : "";
       p.innerHTML = `<div class="pageHeaderBand"></div>${wmHTML}${draftHTML}${pageNumHTML}`;
@@ -13633,34 +13564,6 @@ ${TP.join("\n")}
     }
   })();
 
-  // ---------- Review menu: the switch and "Next Change" ----------
-  (function __reviewUI(){
-    const phone = () => window.matchMedia("(max-width: 760px)").matches;   // the open menu covers the page there
-    document.getElementById("mReviewMode")?.addEventListener("click", () => {
-      const on = !window.__scriptyReview.isOn();
-      window.__scriptyReview.set(on);
-      try{ setStatus(on ? "Draft & review on." : "Draft & review off: hidden, nothing deleted."); }catch(_e){}
-    });
-    let last = "";
-    document.getElementById("mNextChange")?.addEventListener("click", () => {
-      if(phone()) closeMenus();
-      try{ if(window.__scriptyViewMode && window.__scriptyViewMode() === "notes") window.__scriptyShowScript(); }catch(_e){}
-      __revDraw();
-      // a paragraph split over a page break is one change
-      const lines = Array.from(document.querySelectorAll("#scriptEditor .line.revMarked")).filter(l => l.dataset.cont !== "1");
-      if(!lines.length) return;
-      const at = lines.findIndex(l => l.dataset.id === last);
-      const third = window.innerHeight / 3;
-      const i = at >= 0 ? (at + 1) % lines.length : Math.max(0, lines.findIndex(l => l.getBoundingClientRect().top > third));
-      const line = lines[i];
-      last = line.dataset.id;
-      window.scrollTo({ top: window.scrollY + line.getBoundingClientRect().top - third, behavior: "smooth" });
-      line.classList.remove("rvFlash"); void line.offsetWidth; line.classList.add("rvFlash");
-      setTimeout(() => line.classList.remove("rvFlash"), 1800);
-      try{ setStatus(`Change ${i + 1} of ${lines.length}.`); }catch(_e){}
-    });
-  })();
-
   // ---------- Comments UI ----------
   (function __commentsUI(){
     const editor = document.getElementById("scriptEditor");
@@ -13802,7 +13705,6 @@ ${TP.join("\n")}
       try{ scheduleSnapshot("comment"); }catch(_e){}
       const id = newId();
       const now = new Date().toISOString();
-      if(!window.__scriptyReview.isOn()) window.__scriptyReview.set(true);   // a new comment has to be seen
       __COMMENTS[id] = { text: "", color: lastColor, resolved: false, created: now, updated: now, by: (window.__scriptyMe && window.__scriptyMe.name) || "" };
       if(lastColor === "custom" && lastTopic){ __COMMENTS[id].hex = lastTopic.hex; __COMMENTS[id].label = lastTopic.label; }
       if(!applyIdToRange(d, id)){ delete __COMMENTS[id]; return; }
@@ -14085,17 +13987,6 @@ ${TP.join("\n")}
       while(n){ if(n.classList && n.classList.contains("line") && n.dataset.type === "scene") return (n.textContent || "").trim().toUpperCase(); n = n.previousElementSibling; }
       return "";
     }
-    const nextBtn = document.getElementById("mNextComment");
-    let lastNext = "";
-    nextBtn?.addEventListener("click", () => {
-      const ids = orderedIds().filter(id => !__COMMENTS[id].resolved);
-      if(!ids.length) return;
-      if(window.matchMedia("(max-width: 760px)").matches) closeMenus();
-      const i = (ids.indexOf(lastNext) + 1) % ids.length;
-      lastNext = ids[i];
-      jumpTo(lastNext);
-      try{ setStatus(`Comment ${i + 1} of ${ids.length}.`); }catch(_e){}
-    });
     let listTimer = 0;
     function renderList(){
       clearTimeout(listTimer);
@@ -14106,7 +13997,6 @@ ${TP.join("\n")}
         const done = Object.keys(__COMMENTS).filter(id => __COMMENTS[id] && __COMMENTS[id].resolved)
           .sort((a, b) => String(__COMMENTS[b].resolvedAt || __COMMENTS[b].updated || "").localeCompare(String(__COMMENTS[a].resolvedAt || __COMMENTS[a].updated || "")));
         const badge = document.getElementById("cmtCount"); if(badge){ badge.textContent = open.length ? String(open.length) : ""; }
-        if(nextBtn){ nextBtn.disabled = !open.length || document.body.classList.contains("hideComments"); nextBtn.querySelector(".rvCount").textContent = open.length || ""; }
         const rbadge = document.getElementById("resCount"); if(rbadge){ rbadge.textContent = done.length ? String(done.length) : ""; }
         const item = (id) => {
           const cm = __COMMENTS[id], c = colorOf(cm.color, cm);
@@ -14186,21 +14076,15 @@ ${TP.join("\n")}
     tabCmts?.addEventListener("click", () => sideTab("comments"));
     tabRes?.addEventListener("click", () => sideTab("resolved"));
 
-    // Review > Show Comments. The Draft & Review switch hides them too, without changing this choice.
+    // View > Show Comments
     const viewBtn = document.getElementById("mToggleComments");
-    let showComments = true; try{ showComments = localStorage.getItem("SCRIPTY_HIDE_COMMENTS_V1") !== "1"; }catch(_e){}
-    const syncView = () => {
-      const reviewOn = window.__scriptyReview.isOn();
-      document.body.classList.toggle("hideComments", !showComments || !reviewOn);
-      if(viewBtn){ viewBtn.setAttribute("aria-checked", showComments ? "true" : "false"); const t = viewBtn.querySelector(".tick"); if(t) t.textContent = showComments ? "✓" : ""; }
-      if(!reviewOn){ if(!pop.hidden) saveEditor(); if(document.getElementById("outline").hidden) sideTab("scenes"); }
-      scheduleMarks(); renderList(); hideTip();
-    };
+    const syncView = () => { const on = !document.body.classList.contains("hideComments"); if(viewBtn){ viewBtn.setAttribute("aria-checked", on ? "true" : "false"); const t = viewBtn.querySelector(".tick"); if(t) t.textContent = on ? "✓" : ""; } };
     viewBtn?.addEventListener("click", () => {
-      showComments = !showComments;
-      try{ localStorage.setItem("SCRIPTY_HIDE_COMMENTS_V1", showComments ? "0" : "1"); }catch(_e){}
-      syncView();
+      document.body.classList.toggle("hideComments");
+      try{ localStorage.setItem("SCRIPTY_HIDE_COMMENTS_V1", document.body.classList.contains("hideComments") ? "1" : "0"); }catch(_e){}
+      syncView(); scheduleMarks(); hideTip();
     });
+    try{ if(localStorage.getItem("SCRIPTY_HIDE_COMMENTS_V1") === "1") document.body.classList.add("hideComments"); }catch(_e){}
     syncView();
     document.getElementById("mAddComment")?.addEventListener("click", () => { try{ closeMenus(); }catch(_e){} addComment(); });
 
@@ -14210,7 +14094,7 @@ ${TP.join("\n")}
     window.addEventListener("resize", scheduleMarks);
     document.addEventListener("scripty:pageSizeChanged", scheduleMarks);
 
-    window.__scriptyComments = { syncView, add: addComment, remove: removeComment, removeMany: removeComments, decorate, open: openEditor, jumpTo, all: () => __COMMENTS };
+    window.__scriptyComments = { add: addComment, remove: removeComment, removeMany: removeComments, decorate, open: openEditor, jumpTo, all: () => __COMMENTS };
     setTimeout(decorate, 300);
   })();
 
@@ -14437,7 +14321,7 @@ ${TP.join("\n")}
               : `<button type="button" data-a="start" style="background:#ececf0;color:#111;border-color:#ececf0;font-weight:600">Start ${__revColorNameUI(pick)} revision</button>`}
             ${count ? `<button type="button" data-a="clear">Clear all marks…</button>` : ""}
           </div>
-          <div class="revInfo">${v.on ? "Starting the next revision keeps the current asterisks and marks new changes on top." : (window.__scriptySceneLock.get().on ? "" : "Tip: lock your scene numbers too (Format › Scene Headings › Lock Scene Numbers) so new scenes become 12A, 12B…")}</div>
+          <div class="revInfo">${v.on ? "Starting the next revision keeps the current asterisks and marks new changes on top." : (window.__scriptySceneLock.get().on ? "" : "Tip: lock your scene numbers too (Format › Pages › Lock Scene Numbers) so new scenes become 12A, 12B…")}</div>
           <div class="wmActs"><button type="button" data-a="close">Close</button></div>
         </div>`;
       shade.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { pick = b.dataset.c; render(); });
