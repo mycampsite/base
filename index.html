@@ -2282,7 +2282,19 @@ window.__CampHub = {
     const mid = [["schedule", "schedule"], ["budget", "budget"]];
     if (have.some(n => /shot list/i.test(n))) mid.push(["shotlist", "shot list"]);
     const together = have.length > 0;                                   // first ever Sync: one at a time, so the Drive folder is made once
-    const stages = (together ? [first, mid] : [first, ...mid.map(m => [m])]).filter(g => g.length).concat([[["callsheets", "call sheets"]]]);
+    let stages = (together ? [first, mid] : [first, ...mid.map(m => [m])]).filter(g => g.length).concat([[["callsheets", "call sheets"]]]);
+    // Ask which ones, so a Sync never touches a Sheet someone is busy in. (The very first Sync makes them all.)
+    let left = [];
+    if (together) {
+      const PICK_KEY = "Camp_SYNC_SKIP_V1_" + pid, all = stages.flat();
+      const skip = String(lsGet(PICK_KEY) || "").split(",");
+      const got = await window.CampUI.pick("Which Sheets should Sync update?\n\nAnything you leave unticked isn't touched.", all.map(([id, label]) => ({ id, label: label[0].toUpperCase() + label.slice(1), on: !skip.includes(id) })), "Sync");
+      if (!got) return;
+      left = all.filter(([id]) => !got.includes(id));
+      lsSet(PICK_KEY, left.map(x => x[0]).join(","));
+      stages = stages.map(g => g.filter(([id]) => got.includes(id))).filter(g => g.length);
+    }
+    const names = l => l.map(x => x[1]).join(", ");
     const total = stages.reduce((a, g) => a + g.length, 0);
     let done = 0;
     for (const group of stages) {
@@ -2304,7 +2316,7 @@ window.__CampHub = {
       }
       if (failed) throw failed.err;
     }
-    toast("Schedule, budget and call sheets now follow the plan.", "ok");
+    toast("Updated from the plan: " + names(stages.flat()) + "." + (left.length ? " Left alone: " + names(left) + "." : ""), "ok");
     await loadSheets(pid);
     tabDot(false);
   } catch (e) { tabDot(true); throw e; } })
