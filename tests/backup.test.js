@@ -8,7 +8,7 @@ const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
 const PROJECT = { name: "River: bend", owner: "u1", members: { u1: { role: "owner", email: "someone@example.com" } }, presence: { u1: { t: { a: "Sc 1" } } }, scripts: { f1: true },
-  production: { days: [{ id: "d1", scenes: ["s1"] }, { id: "d2" }], versions: [{ id: "v1" }] }, breakdown: { f1: { tags: { a: 1 } } }, layouts: { l1: { name: "Kitchen" } }, calendar: { e1: { name: "Recce" } }, prodDocs: { x: { name: "Budget" } }, pending: { "x@example.com": 1 } };
+  production: { days: [{ id: "d1", scenes: ["s1"] }, { id: "d2" }], versions: [{ id: "v1" }] }, breakdown: { f1: { tags: { a: 1 } } }, layouts: { l1: { name: "Kitchen" } }, calendar: { e1: { name: "Recce" } }, ideas: { areas: { loose: { name: "Loose ideas", order: 1 } }, notes: { n1: { area: "loose", order: 1, at: 1, text: "A held breath", votes: { u1: true } }, n2: { area: "loose", order: 2, at: 2, text: "Binned", del: 5 } } }, prodDocs: { x: { name: "Budget" } }, pending: { "x@example.com": 1 } };
 const BOARD = { panels: { p1: { strokes: { a: { pts: "[]" } } }, p2: { ref: { imageId: "i" } }, p3: {} }, order: { s1: ["p1"] } };
 const ANSWERS = { load: { ok: true, doc: { title: { title: "RIVERBEND" }, lines: [{ id: "l1" }] }, file: { modified: "2026-12-24" }, live: { room: "secretroom", prev: ["oldroom"] } },
   treatmentload: { ok: true, exists: true, doc: { pages: [1] } }, shotlistdata: { ok: true, scenes: [{ n: 1 }], shots: [{ key: "k" }] }, boarddata: { ok: true, cast: [{ name: "MAGGIE" }], locations: [] } };
@@ -17,11 +17,12 @@ const source = (over) => Object.assign({ project: async () => PROJECT, load: asy
 test("holds every part of the project", async () => {
   const b = await B.collect("p1", source());
   assert.deepStrictEqual([b.project.production, b.project.breakdown, b.project.layouts, b.project.calendar, b.project.prodDocs], [PROJECT.production, PROJECT.breakdown, PROJECT.layouts, PROJECT.calendar, PROJECT.prodDocs]);
+  assert.deepStrictEqual(b.project.ideas, PROJECT.ideas);                      // the Ideas tab: every idea, with its votes and comments, and the Bin
   const s = b.scripts[0];
   assert.strictEqual(s.title, "RIVERBEND"); assert.deepStrictEqual(s.script, ANSWERS.load.doc); assert.deepStrictEqual(s.treatment, { pages: [1] });
   assert.deepStrictEqual(s.shotlist.shots, [{ key: "k" }]); assert.deepStrictEqual(s.storyboards, [BOARD]); assert.strictEqual(s.board.cast[0].name, "MAGGIE");
   assert.deepStrictEqual(b.missing, []);
-  assert.strictEqual(B.summary(b), "1 script, 1 treatment, 1 shot, 2 storyboard drawings, 2 shoot days, 1 layout, 1 calendar entry");
+  assert.strictEqual(B.summary(b), "1 script, 1 treatment, 1 shot, 2 storyboard drawings, 2 shoot days, 1 layout, 1 calendar entry, 2 ideas");
 });
 test("leaves out the member list, who's online and the room keys", async () => {
   const text = JSON.stringify(await B.collect("p1", source()));

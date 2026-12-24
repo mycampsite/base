@@ -1,11 +1,11 @@
 /* backup.js — "Download project backup" in the hub's project menu: one file with everything Camp keeps about a project.
-   It only ever reads. What it holds: the schedule, breakdown, layouts and calendar (Firebase, projects/<pid>), and for each
+   It only ever reads. What it holds: the schedule, breakdown, layouts, calendar and ideas (Firebase, projects/<pid>), and for each
    script its last save, treatment, shot list, casting and locations (Drive) and its storyboard drawings (Firebase, rooms/<room>).
    What it leaves out: the member list, who's online, live room keys, and the pictures and Sheets themselves, which stay in Drive.
    Anything that couldn't be read is listed in `missing`, and the file is named "incomplete", so a gap is never mistaken for "nothing there". */
 (function (root) {
 "use strict";
-const PARTS = ["production", "breakdown", "layouts", "calendar", "prodDocs"];
+const PARTS = ["production", "breakdown", "layouts", "calendar", "prodDocs", "ideas"];
 const size = (o) => Object.keys(o || {}).length;
 
 // from: { project() , load(action, fileId), access(fileId), room(roomKey) } — each returns a Promise of the stored data and throws if it can't be read
@@ -59,7 +59,7 @@ function summary(b){
   const n = (k, one, many) => k ? k + " " + (k === 1 ? one : many || one + "s") : "", days = b.project.production && b.project.production.days;
   const drawn = b.scripts.reduce((t, s) => t + (s.storyboards || []).reduce((m, sb) => m + Object.values(sb.panels || {}).filter((x) => x && (x.strokes || x.blocking || x.ref)).length, 0), 0);
   return [n(b.scripts.filter((s) => s.script).length, "script"), n(b.scripts.filter((s) => s.treatment).length, "treatment"), n(b.scripts.reduce((t, s) => t + ((s.shotlist && s.shotlist.shots) || []).length, 0), "shot"),
-    n(drawn, "storyboard drawing"), n(size(days), "shoot day"), n(size(b.project.layouts), "layout"), n(size(b.project.calendar), "calendar entry", "calendar entries")].filter(Boolean).join(", ") || "an empty project";
+    n(drawn, "storyboard drawing"), n(size(days), "shoot day"), n(size(b.project.layouts), "layout"), n(size(b.project.calendar), "calendar entry", "calendar entries"), n(size(b.project.ideas && b.project.ideas.notes), "idea")].filter(Boolean).join(", ") || "an empty project";
 }
 function fileName(b){
   const d = new Date(b.at), z = (x) => String(x).padStart(2, "0");

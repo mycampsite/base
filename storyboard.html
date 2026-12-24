@@ -1923,15 +1923,52 @@ window.SB3D={
     document.getElementById("rightRail").style.display = "none";
     document.getElementById("ratioSel").style.display = "none";
     document.getElementById("exportBtn").style.display = "none";
+    // No Shot List yet. A storyboard doesn't have to wait for a script: the first scene can be added right here
+    // (sb_addscene makes the Shot List Sheet itself), and scenes written in the script later join it on the next Sync.
+    const gone = reason === "trashed" || reason === "missing";
     document.getElementById("main").innerHTML = `
       <div id="emptyBoard">
-        <div class="disp" style="font-size:18px;font-weight:600;color:#f2f0ec;">No Shot List yet</div>
-        <div style="max-width:380px;font-size:13px;line-height:1.5;">
-          The Storyboard builds its panels from your Shot List, so export one first — open this script in the editor,
-          then File &rsaquo; Export &rsaquo; Export Shot List. Come back here once that's done.
+        <div class="disp" style="font-size:18px;font-weight:600;color:#f2f0ec;">Start your storyboard</div>
+        <div style="max-width:400px;font-size:13px;line-height:1.5;">
+          ${gone ? "This storyboard's Shot List Sheet isn't in Drive any more. Starting again makes a new one." : "You don't need a script first. Add a scene and start drawing."}
+          If you write the script later, its scenes join this board and what you made here stays.
         </div>
-        <a class="btn primary" href="editor.html?fileId=${encodeURIComponent(S.fileId)}${cloudParam()}">Open the script</a>
+        <form class="modalBox" id="startForm" style="text-align:left;margin-top:4px;">
+          <div class="modalRow">
+            <div><label>Int / Ext</label><select id="stIe"><option value="INT">INT</option><option value="EXT">EXT</option><option value="INT/EXT">INT/EXT</option></select></div>
+            <div><label>Day / Night</label><select id="stDn"><option value="D">DAY</option><option value="N">NIGHT</option><option value="M">DUSK/DAWN</option></select></div>
+          </div>
+          <label>Location</label><input id="stSet" type="text" placeholder="e.g. KITCHEN" maxlength="60">
+          <label>Cast in this scene (optional)</label><input id="stCast" type="text" placeholder="e.g. MAYA, JORDAN">
+          <div class="modalBtns">
+            <a class="btn" href="editor.html?fileId=${encodeURIComponent(S.fileId)}${cloudParam()}" title="Write the script first: its scenes become the board when you export its Shot List">Write the script instead</a>
+            <button class="btn primary" type="submit" id="stAdd">Add first scene</button>
+          </div>
+          <div id="stErr" role="alert" style="display:none;margin-top:10px;font-size:12.5px;color:#e58a7a;"></div>
+        </form>
       </div>`;
+    const form = document.getElementById("startForm"), btn = document.getElementById("stAdd"), err = document.getElementById("stErr");
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if(btn.disabled) return;
+      btn.disabled = true; btn.textContent = "Setting up…"; err.style.display = "none";
+      const made = (x) => !!(x && x.ok !== false && Array.isArray(x.scenes) && x.scenes.length);
+      let res = null, msg = "";
+      try{
+        res = await apiPost("sb_addscene", { fileId: S.fileId, ie: document.getElementById("stIe").value, dn: document.getElementById("stDn").value,
+          set: document.getElementById("stSet").value.trim(), cast: document.getElementById("stCast").value.trim() }, 240000);
+      }catch(_e){ res = null; }
+      if(!made(res)){
+        // No clear answer, or Google said no: look before asking again, so a slow answer can't add the scene twice
+        if(res && res.ok === false && !res.network && !res.transient) msg = res.error || "Couldn't add that scene.";
+        let sl = null; try{ sl = await apiGet("shotlistdata", { fileId: S.fileId }); }catch(_e){ sl = null; }
+        if(made(sl)) res = sl;
+        else if(!msg) msg = "Google didn't answer. Check your connection and try again.";
+      }
+      if(made(res)){ location.reload(); return; }
+      btn.disabled = false; btn.textContent = "Add first scene";
+      err.textContent = msg; err.style.display = "block";
+    };
   }
 
   /* ---------------- Top bar ---------------- */
@@ -2716,7 +2753,7 @@ window.SB3D={
       main.innerHTML = `
         <div class="empty-scenes">
           <div class="disp" style="font-size:17px;font-weight:600;color:#f2f0ec;">No scenes yet</div>
-          <div style="max-width:340px;font-size:13px;line-height:1.5;">Add a scene here — it's written straight into the Shot List Sheet — or export a Shot List from the editor first if your script already has scenes.</div>
+          <div style="max-width:340px;font-size:13px;line-height:1.5;">Add a scene here and start drawing. It's written straight into the Shot List Sheet, and scenes from the script join it when the script's Shot List is synced.</div>
           <button class="btn primary" type="button" id="firstSceneBtn" style="margin-top:6px;">+ New scene</button>
         </div>`;
       document.getElementById("firstSceneBtn").onclick = () => openNewSceneModal();

@@ -1,0 +1,57 @@
+<!doctype html><html><head><meta charset="utf-8"><style>:root{--uiBorder:#333;--uiText:#eee;--uiMuted:#999}body{background:#111;color:#eee;margin:0;font:13px sans-serif}</style></head><body><div id="boardPane"></div>
+<!-- Test page for tests/pages.smoke.js: the Board tab with a fake hub and a pretend casting Sheet kept in memory.
+     ?old=1 answers the way a Google script from before v44 does (no roles of your own, nothing kept after a rename). -->
+<script>
+const OLD=/[?&]old=1/.test(location.search), MAX=12;
+const opt=(kind,g,n,v)=>Object.assign({key:kind+":"+g+":"+n,n},v||{});
+const sheet={cast:[
+  {name:"ZARA",type:"Lead",candidates:[opt("cast","ZARA",1)]},
+  {name:"FRANK",type:"Lead",candidates:[opt("cast","FRANK",1,{actor:"Bo Reed",status:"Considering"})]},
+  {name:"MAGGIE",type:"Not in the script",gone:true,brief:"Dry and tired.",candidates:[opt("cast","MAGGIE",1,{actor:"Jo Hale",status:"Callback",notes:"Great with silence"}),opt("cast","MAGGIE",2,{actor:"Al Park"})]}],
+ locations:[
+  {name:"FARM",type:"INT / EXT",candidates:[opt("loc","FARM",1)]},
+  {name:"OLD PUB",type:"Not in the script",gone:true,candidates:[opt("loc","OLD PUB",1,{address:"1 Test St"})]}]};
+const posts=[];
+const list=k=>sheet[k==="loc"?"locations":"cast"], find=(k,n)=>list(k).find(g=>g.name===n), filled=c=>Object.keys(c).some(f=>f!=="key"&&f!=="n"&&c[f]);
+const clean=v=>String(v==null?"":v).replace(/[:|]+/g," ").replace(/\s+/g," ").trim().toUpperCase().slice(0,60).trim();
+const renumber=(k,g)=>{ g.candidates.forEach((c,i)=>{ c.n=i+1; c.key=k+":"+g.name+":"+(i+1); }); if(!g.candidates.length) g.candidates.push(opt(k,g.name,1)); };
+function board(){
+  const strip=g=>{ const o=JSON.parse(JSON.stringify(g)); if(OLD){ delete o.own; delete o.gone; } return o; };
+  const d={ok:true,url:"https://docs.google.com/spreadsheets/d/x",hasCast:true,hasLocations:true,canEdit:true,statuses:{cast:["Considering","Callback","Cast","Passed"],loc:["Considering","Scouted","Locked","Passed"]},
+    cast:sheet.cast.map(strip),locations:sheet.locations.map(strip)};
+  if(!OLD) d.groupOps=1;
+  return d;
+}
+function save(b){
+  posts.push(JSON.parse(JSON.stringify(b)));
+  const k=b.kind==="loc"?"loc":"cast", no=e=>({ok:false,error:e});
+  if(b.op==="add"){ const g=find(k,b.group); if(!g) return no("That isn't in the Sheet any more."); g.candidates=g.candidates.filter(filled); g.candidates.push(Object.assign(opt(k,g.name,0),b.fields||{})); renumber(k,g); return {ok:true,candidate:JSON.parse(JSON.stringify(g.candidates[g.candidates.length-1])),inserted:false}; }
+  if(OLD||!/^(gadd|gkeep|gremove|gmove|move)$/.test(b.op)) return no("Unknown change.");
+  if(b.op==="gadd"){ const n=clean(b.name); if(!n) return no("Type a name first."); if(find(k,n)) return no(n+" is already on the Board."); list(k).push({name:n,type:"Added on the Board",own:true,brief:String(b.brief||""),candidates:[opt(k,n,1)]}); return {ok:true,group:n,board:board()}; }
+  const g=find(k,b.op==="move"?String(b.rowKey).split(":")[1]:b.group); if(!g) return no("That isn't in the Sheet any more.");
+  if(b.op==="gkeep"){ g.gone=false; g.own=true; g.type="Added on the Board"; return {ok:true,group:g.name,board:board()}; }
+  if(b.op==="gremove"){ if(!g.own&&!g.gone) return no("That one comes from the script."); if(b.expect!=null&&g.candidates.filter(filled).length!==b.expect) return no("It changed in the Sheet. Refresh and look again."); sheet[k==="loc"?"locations":"cast"]=list(k).filter(x=>x!==g); return {ok:true,group:g.name,board:board()}; }
+  let to=find(k,clean(b.to));
+  if(b.op==="gmove"){
+    if(!to&&b.create){ to={name:clean(b.to),type:"Added on the Board",own:true,brief:"",candidates:[]}; list(k).splice(list(k).indexOf(g),0,to); }
+    if(!to||to===g) return no("Pick where they should go.");
+    const mine=g.candidates.filter(filled); to.candidates=to.candidates.filter(filled);
+    if(to.candidates.length+mine.length>MAX) return no("There isn't room for them all there.");
+    to.candidates=to.candidates.concat(mine); if(!to.brief) to.brief=g.brief||""; renumber(k,to);
+    sheet[k==="loc"?"locations":"cast"]=list(k).filter(x=>x!==g);
+    return {ok:true,group:g.name,to:to.name,moved:mine.length,board:board()};
+  }
+  const c=g.candidates.find(x=>x.key===b.rowKey); if(!c||!to||to===g) return no("That isn't in the Sheet any more.");
+  g.candidates=g.candidates.filter(x=>x!==c); to.candidates=to.candidates.filter(filled).concat([c]); renumber(k,to); renumber(k,g);
+  if(g.gone&&!g.candidates.some(filled)) sheet[k==="loc"?"locations":"cast"]=list(k).filter(x=>x!==g);
+  return {ok:true,key:c.key,to:to.name,board:board()};
+}
+const proj={id:"p1",name:"P",production:{scriptId:"f1"}}, toasts=[];
+window.__CampHub={project:()=>proj,canEdit:()=>!window.__viewer,isOwner:()=>true,scriptIds:()=>["f1"],scriptTitle:()=>"S",hasSheets:()=>true,createDocs(){},
+ ripGet:async q=>q.action==="boarddata"?board():{ok:true},
+ ripPost:async b=>b.action==="boardsave"?save(b):{ok:true},
+ toast:(t)=>{toasts.push(String(t));},confirm:async(title)=>{window.__asked=title;return window.__say!==false;}};
+</script>
+<script src="../../board.js"></script><script src="../../boardpanel.js"></script>
+<script>CampBoard.render("p1");</script>
+</body></html>

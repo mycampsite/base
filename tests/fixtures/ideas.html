@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><style>:root{--uiBorder:#333;--uiText:#eee;--uiMuted:#999}body{background:#111;color:#eee;margin:0;font:13px sans-serif}#ideasPane{height:700px}.hidden{display:none !important}</style></head><body><div id="ideasPane"></div>
+<!-- Test page for tests/pages.smoke.js: the Ideas tab with a fake hub that keeps the database in memory.
+     ?role=viewer signs in as a viewer; ?board=1 adds a stand-in Board; ?scripts=0 is a project with no script.
+     window.__deny = true makes the database refuse every write, as it does before the ideas rule is published. -->
+<script>
+const Q=new URLSearchParams(location.search);
+const proj={id:"p1",name:"P",owner:"u1",members:{u1:{role:"owner"},u2:{role:"editor"},u3:{role:"viewer"}},scripts:Q.get("scripts")==="0"?{}:{f1:true}};
+function put(root,path,v){const ps=path.split("/");let o=root;for(let i=0;i<ps.length-1;i++){if(!o[ps[i]]||typeof o[ps[i]]!=="object")o[ps[i]]={};o=o[ps[i]];}const k=ps[ps.length-1];if(v==null)delete o[k];else o[k]=JSON.parse(JSON.stringify(v));}
+const prune=(o)=>{Object.keys(o).forEach(k=>{if(o[k]&&typeof o[k]==="object"){prune(o[k]);if(!Object.keys(o[k]).length)delete o[k];}});return o;};
+window.__writes=[];window.__copied=null;window.__went=[];
+// what a teammate's device would send: straight into the stored data, then the screen is told, as the live database does
+window.__remote=(paths)=>{const next=JSON.parse(JSON.stringify(proj.ideas||{}));Object.keys(paths).forEach(k=>put(next,k,paths[k]));proj.ideas=prune(next);CampIdeas.render("p1");};
+window.__CampHub={project:()=>proj,canEdit:()=>Q.get("role")!=="viewer",isOwner:()=>Q.get("role")!=="viewer"&&Q.get("role")!=="editor",uid:()=>Q.get("role")==="viewer"?"u3":"u1",me:()=>"t@x",
+ writeIdeas:async(pid,paths)=>{await new Promise(r=>setTimeout(r,20));if(window.__deny)throw Object.assign(new Error("PERMISSION_DENIED: Permission denied"),{code:"PERMISSION_DENIED"});__writes.push(paths);__remote(paths);},
+ ripPost:async(b)=>b.action==="layoutphoto"?(window.__drive?{ok:true,id:"1AbCdEfGhIjKlMnOpQr",shared:true}:{ok:false}):{ok:false},
+ scriptIds:(p)=>Object.keys(p.scripts||{}),scriptTitle:()=>"SMOKE",scriptHref:(id)=>"#script="+id,openTab:(t)=>{__went.push(t);},
+ startScript:async(pid,title,lines)=>{window.__started={title,lines};proj.scripts={f9:true};return "f9";},
+ toast(){},prompt:async(t,l,v)=>v||"Untitled",confirm:async()=>true};
+if(Q.get("board")==="1")window.CampBoard={canAddGroup:true,shown:[],addGroup:async(pid,g)=>{if(/^taken$/i.test(g.name))throw new Error("TAKEN is already on the Board.");CampBoard.added=g;return {name:g.name.toUpperCase()};},show:(k,n)=>CampBoard.shown.push(k+":"+n)};
+try{Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async(t)=>{window.__copied=t;}}});}catch(_e){}
+</script>
+<script src="../../ideas.js"></script>
+<script src="../../ideaspanel.js"></script>
+<script>CampIdeas.render("p1");</script>
+</body></html>

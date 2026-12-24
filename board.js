@@ -7,6 +7,9 @@
        statuses:{ cast:[...], loc:[...] } }
    A candidate also carries what the Board keeps in the Sheet's "Board Details" tab: showreel, audition, photos[], fav, order;
    a group carries its brief.
+   A group that isn't one of the script's says so: own (someone added it on the Board) or gone (the script had it once; it is
+   kept because it still holds options, until they are moved or deleted). data.groupOps is set when the Google script can add,
+   keep, move and remove those (Code.gs v44 and later); without it the Board is exactly what it was.
    Nothing is stored here: the Sheet is the one source of truth. */
 (function (root) {
 "use strict";
@@ -293,14 +296,40 @@ function groupsOf(data, kind, fileId){
   // roles / locations the director moved up or down come first in that order, the rest follow in the Sheet's order
   const idx = list.map((g, i) => ({ g, i, o: Number(g.order) || 0 }));
   idx.sort((a, b) => (a.o && b.o ? a.o - b.o : a.o ? -1 : b.o ? 1 : 0) || a.i - b.i);
-  return idx.map((x) => x.g).map((g) => {
+  const out = idx.map((x) => x.g).map((g) => {
     const cards = (g.candidates || []).filter((c) => isFilled(kind, c)).map((c) => cardOf(kind, g, c, fileId));
     // the order the director set (then the Sheet's order); passed options sink to the end
     const byOrder = (a, b) => (a.order && b.order ? a.order - b.order : a.order ? -1 : b.order ? 1 : 0) || a.n - b.n;
     cards.sort(byOrder);
     const keep = cards.filter((c) => !c.passed).concat(cards.filter((c) => c.passed));
-    return { name: g.name, type: clean(g.type), brief: String(g.brief || "").trim(), cards: keep, slots: (g.candidates || []).length, settled: keep.some((c) => c.done) };
+    return { name: g.name, type: clean(g.type), brief: String(g.brief || "").trim(), cards: keep, slots: (g.candidates || []).length, settled: keep.some((c) => c.done), own: !!g.own, gone: !!g.gone };
   });
+  // one the script no longer has comes first: it is waiting for someone to say where its options go
+  return out.filter((g) => g.gone).concat(out.filter((g) => !g.gone));
+}
+// ---------- roles and locations that aren't in the script ----------
+// A typed name as it is stored: capitals like the script's own names, single spaces, no ":" or "|" (Code.gs does the same)
+const MAX_NAME = 60;
+function groupName(v){ return clean(String(v == null ? "" : v).replace(/[:|]+/g, " ")).toUpperCase().slice(0, MAX_NAME).trim(); }
+// "" when the name can be used for a new role / location, else what to tell the person. `except` is the one being renamed.
+function checkGroupName(data, kind, name, except){
+  const n = groupName(name);
+  if(!n) return "Type a name first.";
+  if(except && n === except) return "That's the name it already has.";
+  const list = (data && data[KINDS[kind].list]) || [];
+  if(list.some((g) => String(g.name).toUpperCase() === n)) return "“" + n + "” is already on the Board.";
+  return "";
+}
+// Where a group's options can go: every other role / location, the script's own first, with how many more each can take
+function moveTargets(groups, from, max){
+  const g = groups.find((x) => x.name === from), need = g ? g.cards.length : 0;
+  return groups.filter((x) => x.name !== from).map((x, i) => ({ name: x.name, own: x.own, gone: x.gone, room: (max || 12) - x.cards.length, fits: x.cards.length + need <= (max || 12), i }))
+    .sort((a, b) => (a.gone - b.gone) || (a.own - b.own) || a.i - b.i);
+}
+// What the notice on a group that is no longer in the script says
+function goneText(kind, g){
+  const k = KINDS[kind], n = g.cards.length, what = kind === "cast" ? "actor" : "place";
+  return { title: g.name + " isn’t in the script any more.", text: n ? "Nothing was deleted. Where should " + (n === 1 ? "this " + what : "these " + n + " " + what + "s") + " go?" : "Nothing is left under it.", noun: k.noun };
 }
 // The visible groups for a status chip ("All" | a status | "Unfilled") and a search
 function filterGroups(groups, status, q){
@@ -308,7 +337,7 @@ function filterGroups(groups, status, q){
   const hit = (c) => !q || [c.title, c.group, c.status, c.notes, c.phone, c.email, (c.tags || []).join(" ")].some((v) => String(v || "").toLowerCase().indexOf(q) >= 0);
   const out = [];
   groups.forEach((g) => {
-    if(status === "Unfilled"){ if(!g.cards.length && (!q || g.name.toLowerCase().indexOf(q) >= 0)) out.push(Object.assign({}, g)); return; }
+    if(status === "Unfilled"){ if(!g.cards.length && !g.gone && (!q || g.name.toLowerCase().indexOf(q) >= 0)) out.push(Object.assign({}, g)); return; }
     const nameHit = q && g.name.toLowerCase().indexOf(q) >= 0;
     const cards = g.cards.filter((c) => (status === "All" || !status || c.status === status) && (nameHit || hit(c)));
     if(cards.length) out.push(Object.assign({}, g, { cards }));
@@ -321,7 +350,8 @@ function counts(groups, statuses){
   const by = {}; statuses.forEach((s) => { by[s] = 0; }); by.none = 0;
   let all = 0;
   groups.forEach((g) => g.cards.forEach((c) => { all++; if(c.status && by[c.status] != null) by[c.status]++; else if(c.status) by[c.status] = 1; else by.none++; }));
-  return { all, by, groups: groups.length, unfilled: groups.filter((g) => !g.cards.length).length, settled: groups.filter((g) => g.settled).length };
+  const real = groups.filter((g) => !g.gone);   // one that is no longer in the script isn't a role left to cast
+  return { all, by, groups: real.length, unfilled: real.filter((g) => !g.cards.length).length, settled: real.filter((g) => g.settled).length };
 }
 function progressText(kind, c){
   if(!c.groups) return "";
@@ -335,6 +365,6 @@ function neighbour(groups, id, dir){
   return flat[i + dir] || "";
 }
 
-const api = { DONE, KINDS, clean, safeUrl, hostOf, driveId, photoSrc, embedUrl, playerUrl, mapUrl, telUrl, mailUrl, siteLabel, notesParts, isFilled, statusList, startStatus, parseNotes, joinNotes, tagSlug, tagLabel, TAG_PRESETS, MAX_TAGS, cardOf, groupsOf, filterGroups, counts, progressText, neighbour, fieldsOf, rawOf, tidyValues, checkEdit, changes, keyParts, withCandidate, withoutCandidate, favoritesOf, reorder, swap, linesOf, withOrder, withBrief, moveGroup, withGroupOrder, MAX_PHOTOS, viewSrc, photoFields, addPhotos, makeDisplay, removePhoto, samePhotos, imageOk };
+const api = { DONE, KINDS, clean, safeUrl, hostOf, driveId, photoSrc, embedUrl, playerUrl, mapUrl, telUrl, mailUrl, siteLabel, notesParts, isFilled, statusList, startStatus, parseNotes, joinNotes, tagSlug, tagLabel, TAG_PRESETS, MAX_TAGS, cardOf, groupsOf, filterGroups, counts, progressText, neighbour, fieldsOf, rawOf, tidyValues, checkEdit, changes, keyParts, withCandidate, withoutCandidate, favoritesOf, reorder, swap, linesOf, withOrder, withBrief, moveGroup, withGroupOrder, groupName, checkGroupName, moveTargets, goneText, MAX_NAME, MAX_PHOTOS, viewSrc, photoFields, addPhotos, makeDisplay, removePhoto, samePhotos, imageOk };
 if(typeof module !== "undefined" && module.exports) module.exports = api; else root.CampBoard = Object.assign(root.CampBoard || {}, { logic: api });
 })(typeof window !== "undefined" ? window : this);

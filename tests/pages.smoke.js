@@ -445,6 +445,254 @@ let BASE = "";
     await p.evaluate(() => { CampBdPanel.setMode(true, "strips"); CampBdPanel.render("p1"); }); await p.waitForTimeout(500);
     await expect(p, () => document.querySelectorAll(".stp").length >= 3 && !!document.querySelector(".stpDay"), "the stripboard with day banners");
   });
+  await page(browser, "board: a role the script dropped is kept; move, keep, add, rename and remove your own", "/tests/fixtures/board.html", async (p) => {
+    const names = () => [...document.querySelectorAll("#bdBody .bdGroup[data-gname]")].map((g) => g.dataset.gname + ((g.querySelector(".bdBadge") || {}).textContent ? " [" + g.querySelector(".bdBadge").textContent + "]" : "") + ":" + g.querySelectorAll(".bdCard").length);
+    const see = async (want, what) => { const got = await p.evaluate(names); if(JSON.stringify(got) !== JSON.stringify(want)) throw new Error("expected " + what + ", got " + JSON.stringify(got)); };
+    await see(["MAGGIE [Not in the script]:2", "ZARA:0", "FRANK:1"], "the kept role first, with both actors");
+    await expect(p, () => /MAGGIE isn’t in the script any more\. Nothing was deleted\. Where should these 2 actors go\?/.test(document.querySelector(".bdGone").innerText), "the notice on the kept role");
+    await expect(p, () => /1 of 2|0 of 2/.test(document.getElementById("bdProg").innerText), "the kept role isn't counted as a role to cast");
+    // a role of your own: a taken name is refused in the form, a new one is added in capitals
+    await p.click("#bdBar [data-ba=newgroup]"); await p.fill("#bdGForm [data-gf=name]", "frank"); await p.click("#bdGForm button[type=submit]"); await p.waitForTimeout(200);
+    await expect(p, () => /“FRANK” is already on the Board/.test(document.querySelector("#bdGForm .bdErr").innerText) && !posts.length, "a taken name refused before anything is sent");
+    await p.fill("#bdGForm [data-gf=name]", "stunt  double"); await p.fill("#bdGForm [data-gf=brief]", "Tall."); await p.click("#bdGForm button[type=submit]"); await p.waitForTimeout(400);
+    await see(["MAGGIE [Not in the script]:2", "ZARA:0", "FRANK:1", "STUNT DOUBLE [Added on the Board]:0"], "the new role, marked as added on the Board");
+    await expect(p, () => !document.getElementById("bdShade") && posts[0].op === "gadd" && posts[0].brief === "Tall.", "the form closed and one request sent");
+    // everything under the kept role moves to the renamed one, and the kept role leaves
+    await p.selectOption('select[data-gmoveall="MAGGIE"]', "ZARA"); await p.waitForTimeout(400);
+    await see(["ZARA:2", "FRANK:1", "STUNT DOUBLE [Added on the Board]:0"], "both actors under ZARA and MAGGIE gone");
+    await expect(p, () => /Move these 2 actors to ZARA\?/.test(window.__asked) && /Dry and tired/.test(document.querySelector('[data-gname="ZARA"]').innerText) && /Moved 2 actors to ZARA/.test(toasts[toasts.length - 1]), "it asked first, the brief came along, and it said so");
+    // one actor moved from the card
+    await p.click('[data-gname="ZARA"] .bdCard'); await p.waitForTimeout(200); await p.selectOption("#bdShade [data-bd=moveto]", "STUNT DOUBLE"); await p.waitForTimeout(400);
+    await p.click("#bdShade [data-bd=close]"); await see(["ZARA:1", "FRANK:1", "STUNT DOUBLE [Added on the Board]:1"], "one actor moved to the role of our own");
+    // a kept location: keep it, rename it, then remove it (asking first)
+    await p.click("[data-bt=loc]"); await p.waitForTimeout(200);
+    await see(["OLD PUB [Not in the script]:1", "FARM:0"], "the kept location with its address");
+    await p.click('[data-gkeep="OLD PUB"]'); await p.waitForTimeout(400);
+    await see(["FARM:0", "OLD PUB [Added on the Board]:1"], "kept as a location of our own"); await expect(p, () => !document.querySelector(".bdGone"), "no notice left");
+    await expect(p, () => !document.querySelector('[data-gname="FARM"] [data-gremove]') && !document.querySelector('[data-gname="FARM"] [data-grename]'), "a location from the script can't be renamed or removed");
+    await p.click('[data-grename="OLD PUB"]'); await p.fill("#bdGForm [data-gf=name]", "the pub"); await p.click("#bdGForm button[type=submit]"); await p.waitForTimeout(400);
+    await see(["FARM:0", "THE PUB [Added on the Board]:1"], "renamed in place, with its address");
+    await p.evaluate(() => { window.__say = false; }); await p.click('[data-gname="THE PUB"] [data-gremove]'); await p.waitForTimeout(300);
+    await see(["FARM:0", "THE PUB [Added on the Board]:1"], "Cancel keeps it");
+    await p.evaluate(() => { window.__say = true; }); await p.click('[data-gname="THE PUB"] [data-gremove]'); await p.waitForTimeout(400);
+    await see(["FARM:0"], "removed after asking"); await expect(p, () => { const l = posts[posts.length - 1]; return l.op === "gremove" && l.expect === 1 && /Remove THE PUB\?/.test(window.__asked); }, "the remove says how many it expects to take");
+    // what the Ideas tab uses
+    const made = await p.evaluate(async () => { const a = await CampBoard.addGroup("p1", { kind: "loc", name: "lake house", brief: "Jetty." }); let again = ""; try{ await CampBoard.addGroup("p1", { kind: "loc", name: "Lake House" }); }catch(e){ again = e.message; } return [CampBoard.canAddGroup, a.name, again]; });
+    if(JSON.stringify(made) !== JSON.stringify([true, "LAKE HOUSE", "“LAKE HOUSE” is already on the Board."])) throw new Error("expected addGroup to add once and refuse the second, got " + JSON.stringify(made));
+    await see(["FARM:0", "LAKE HOUSE [Added on the Board]:0"], "the Board showing what addGroup added");
+    // someone who can only look gets none of it
+    await p.evaluate(() => { window.__viewer = true; CampBoard.render("p1"); }); await p.waitForTimeout(200);
+    await expect(p, () => !document.querySelector("[data-ba=newgroup]") && !document.querySelector("[data-gremove]") && !document.querySelector("[data-grename]"), "no add, rename or remove for a viewer");
+  });
+  await page(browser, "board: with the Google script from before v44 it is the Board it always was", "/tests/fixtures/board.html?old=1", async (p) => {
+    await expect(p, () => document.querySelectorAll("#bdBody .bdGroup[data-gname]").length === 3 && !document.querySelector(".bdGone") && !document.querySelector(".bdBadge"), "three ordinary roles, no notice, no badges");
+    await expect(p, () => !document.querySelector("[data-ba=newgroup]") && !document.querySelector("[data-gkeep]") && !document.querySelector("[data-gmoveall]") && !document.querySelector("[data-gremove]"), "none of the new buttons");
+    await p.click('[data-gname="FRANK"] .bdCard'); await p.waitForTimeout(200);
+    await expect(p, () => !!document.getElementById("bdShade") && !document.querySelector("#bdShade [data-bd=moveto]"), "a card opens as before, without Move to another role");
+    const why = await p.evaluate(async () => { try{ await CampBoard.addGroup("p1", { kind: "cast", name: "X" }); return ""; }catch(e){ return e.message; } });
+    if(!/Google script needs updating/.test(why)) throw new Error("expected addGroup to say the Google script needs updating, got " + why);
+    await expect(p, () => !posts.length, "nothing was sent");
+  });
+  // ---------- Ideas tab ----------
+  await page(browser, "ideas: add, vote, areas, move, comment, edit, bin, undo", "/tests/fixtures/ideas.html", async (p) => {
+    const stored = () => p.evaluate(() => JSON.parse(JSON.stringify(__CampHub.project().ideas || {})));
+    const cards = () => p.evaluate(() => [...document.querySelectorAll(".idArea")].map((a) => a.querySelector(".idAName").value + ": " + [...a.querySelectorAll(".idNote .idTx")].map((t) => t.textContent).join(" | ")));
+    await expect(p, () => /Start with ideas/.test(document.getElementById("idTop").innerText) && document.querySelectorAll(".idArea").length === 1, "the empty tab with one area and a way to start");
+    await expect(p, () => document.querySelector("[data-a=bin]").offsetParent === null, "no Bin button while the Bin is empty");
+    await p.fill(".idAdd textarea", "A radio host hears her own voice"); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    await p.fill(".idAdd textarea", "The shed at night"); await p.click(".idAdd button[type=submit]"); await p.waitForTimeout(150);
+    await p.fill(".idAdd textarea", "line one"); await p.keyboard.press("Shift+Enter"); await p.keyboard.type("line two"); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    let d = await stored();
+    if(Object.keys(d.notes).length !== 3 || d.areas) throw new Error("expected three ideas stored and no area written, got " + JSON.stringify(d));
+    if(!Object.values(d.notes).some((n) => n.text === "line one\nline two")) throw new Error("expected Shift+Enter to make a new line inside one idea");
+    await expect(p, () => document.querySelector(".idAdd textarea").value === "" && document.activeElement === document.querySelector(".idAdd textarea"), "the add box cleared and still focused, ready for the next idea");
+    await expect(p, () => !/Start with ideas/.test(document.getElementById("idTop").innerText), "the intro gone once there are ideas");
+    // vote, and take it back
+    await p.click(".idNote [data-a=vote]"); await p.waitForTimeout(150);
+    await expect(p, () => { const b = document.querySelector(".idNote [data-a=vote]"); return b.getAttribute("aria-pressed") === "true" && b.textContent.trim() === "1"; }, "my vote counted");
+    d = await stored(); if(JSON.stringify(Object.values(d.notes)[0].votes) !== '{"u1":true}') throw new Error("expected the vote stored under my own id");
+    await p.click(".idNote [data-a=vote]"); await p.waitForTimeout(150);
+    await expect(p, () => document.querySelector(".idNote [data-a=vote]").textContent.trim() === "0", "the vote taken back");
+    await p.click(".idNote [data-a=vote]"); await p.waitForTimeout(150);
+    // a new area, named straight away
+    await p.click("[data-a=newArea]"); await p.waitForTimeout(150);
+    await expect(p, () => document.activeElement && document.activeElement.matches("input.idAName") && document.activeElement.value === "New area", "the new area's name selected for typing");
+    await p.keyboard.type("Characters"); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
+    d = await stored(); if(Object.values(d.areas).map((a) => a.name).sort().join() !== "Characters,Loose ideas") throw new Error("expected two stored areas, got " + JSON.stringify(d.areas));
+    // move the first idea there from its menu
+    await p.click(".idNote [data-a=more]"); await p.waitForTimeout(100);
+    await p.click(".idMenu button:has-text('Characters')"); await p.waitForTimeout(200);
+    let c = await cards(); if(c[1] !== "Characters: A radio host hears her own voice") throw new Error("expected the idea moved to Characters, got " + JSON.stringify(c));
+    // move down inside an area
+    await p.click(".idArea:first-child .idNote [data-a=more]"); await p.waitForTimeout(100);
+    await p.click(".idMenu button:has-text('Move down')"); await p.waitForTimeout(200);
+    c = await cards(); if(c[0] !== "Loose ideas: line one\nline two | The shed at night") throw new Error("expected Move down to swap the two ideas, got " + JSON.stringify(c));
+    // open an idea: comment, then reword and recolour
+    await p.click(".idArea:nth-child(2) .idNote .idTx"); await p.waitForTimeout(150);
+    await p.fill(".idBox [name=cm]", "Could be the opening"); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
+    await expect(p, () => /Could be the opening/.test(document.querySelector(".idBox [data-cms]").innerText) && /You/.test(document.querySelector(".idBox [data-cms]").innerText) && !!document.querySelector(".idShade"), "the comment listed under You, with the idea still open");
+    await p.fill(".idBox [name=text]", "A radio host hears her own voice on a dead frequency"); await p.click(".idBox [data-col='3']"); await p.click(".idBox button[type=submit]"); await p.waitForTimeout(200);
+    await expect(p, () => !document.querySelector(".idShade"), "the idea closed after Save");
+    d = await stored(); const n1 = Object.values(d.notes).find((n) => /radio host/.test(n.text));
+    if(n1.text !== "A radio host hears her own voice on a dead frequency" || n1.c !== 3 || Object.keys(n1.cm).length !== 1 || !n1.votes.u1) throw new Error("expected new words and colour with the vote and comment kept, got " + JSON.stringify(n1));
+    await expect(p, () => document.querySelector(".idArea:nth-child(2) .idNote [data-cm]").textContent.trim() === "1", "the comment count on the card");
+    // Escape with unsaved words asks first (the fake hub says yes), and nothing is written
+    const before = await p.evaluate(() => __writes.length);
+    await p.click(".idArea:nth-child(2) .idNote .idTx"); await p.waitForTimeout(150); await p.fill(".idBox [name=text]", "thrown away"); await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+    await expect(p, () => !document.querySelector(".idShade"), "the idea closed");
+    if(await p.evaluate(() => __writes.length) !== before) throw new Error("expected closing without saving to write nothing");
+    // bin it, then Undo from the message
+    await p.click(".idArea:nth-child(2) .idNote [data-a=more]"); await p.waitForTimeout(100);
+    await p.click(".idMenu button:has-text('Move to the Bin')"); await p.waitForTimeout(200);
+    await expect(p, () => !document.querySelector(".idArea:nth-child(2) .idNote") && /Bin · 1/.test(document.querySelector("[data-a=bin]").textContent) && document.querySelector("[data-a=bin]").offsetParent !== null, "the idea gone from its area and the Bin showing 1");
+    d = await stored(); if(Object.keys(d.notes).length !== 3) throw new Error("expected the binned idea still stored");
+    await p.click("#idSay [data-u]"); await p.waitForTimeout(200);
+    await expect(p, () => !!document.querySelector(".idArea:nth-child(2) .idNote") && document.querySelector("[data-a=bin]").offsetParent === null, "Undo put it back");
+    // bin again, put back from the Bin, then delete one for good
+    await p.click(".idArea:nth-child(2) .idNote [data-a=more]"); await p.waitForTimeout(100); await p.click(".idMenu button:has-text('Move to the Bin')"); await p.waitForTimeout(200);
+    await p.click("[data-a=bin]"); await p.waitForTimeout(150);
+    await expect(p, () => /radio host/.test(document.querySelector(".idBox").innerText) && /1 vote · 1 comment/.test(document.querySelector(".idBox").innerText), "the Bin listing the idea with its vote and comment");
+    await p.click(".idBox [data-a=back]"); await p.waitForTimeout(250);
+    await expect(p, () => !document.querySelector(".idShade") && !!document.querySelector(".idArea:nth-child(2) .idNote"), "Put back returned it and closed the empty Bin");
+    await p.click(".idArea:first-child .idNote:last-child [data-a=more]"); await p.waitForTimeout(100); await p.click(".idMenu button:has-text('Move to the Bin')"); await p.waitForTimeout(200);
+    await p.click("[data-a=bin]"); await p.waitForTimeout(150); await p.click(".idBox [data-a=gone]"); await p.waitForTimeout(250);
+    d = await stored(); if(Object.keys(d.notes).length !== 2) throw new Error("expected Delete in the Bin to remove the idea for good");
+    // Ctrl+Z takes back the last change (a move), and search and "most votes first" only change what is shown
+    await p.click(".idArea:first-child .idNote [data-a=more]"); await p.waitForTimeout(100); await p.click(".idMenu button:has-text('Characters')"); await p.waitForTimeout(200);
+    await p.keyboard.press("Escape"); await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+    c = await cards(); if(c[0] !== "Loose ideas: line one\nline two") throw new Error("expected Ctrl+Z to move the idea back, got " + JSON.stringify(c));
+    const w = await p.evaluate(() => __writes.length);
+    await p.fill("#idQ", "RADIO"); await p.waitForTimeout(150);
+    await expect(p, () => document.querySelectorAll(".idNote").length === 1 && /Nothing here matches/.test(document.querySelector(".idArea").innerText), "search showing only the match, and saying so in the other area");
+    await p.fill("#idQ", ""); await p.click("[data-a=sort]"); await p.waitForTimeout(150);
+    await expect(p, () => document.querySelector("[data-a=sort]").getAttribute("aria-pressed") === "true" && document.querySelectorAll(".idNote").length === 2, "most votes first switched on");
+    if(await p.evaluate(() => __writes.length) !== w) throw new Error("expected searching and sorting to write nothing");
+    // removing an area keeps its ideas
+    await p.click(".idArea:nth-child(2) [data-a=amore]"); await p.waitForTimeout(100); await p.click(".idMenu button:has-text('Remove this area')"); await p.waitForTimeout(250);
+    d = await stored(); if(Object.keys(d.areas).length !== 1 || Object.keys(d.notes).length !== 2) throw new Error("expected one area left and both ideas kept, got " + JSON.stringify(d));
+    await expect(p, () => document.querySelectorAll(".idArea").length === 1 && document.querySelectorAll(".idNote").length === 2, "both ideas now in the area that is left");
+  });
+  await page(browser, "ideas: a teammate's changes arrive without disturbing what is being typed", "/tests/fixtures/ideas.html", async (p) => {
+    await p.fill(".idAdd textarea", "first"); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    await p.type(".idAdd textarea", "half a thought");
+    await p.evaluate(() => { const id = Object.keys(__CampHub.project().ideas.notes)[0];
+      __remote({ "notes/t1": { area: "loose", order: 5, at: 5, by: "u2", text: "From a teammate" }, ["notes/" + id + "/votes/u2"]: true, ["notes/" + id + "/cm/c9"]: { by: "u2", t: "Nice", at: 6 } }); });
+    await p.waitForTimeout(150);
+    await expect(p, () => document.querySelectorAll(".idNote").length === 2 && /From a teammate/.test(document.querySelector(".idList").innerText), "the teammate's idea");
+    await expect(p, () => { const ta = document.querySelector(".idAdd textarea"); return ta.value === "half a thought" && document.activeElement === ta; }, "the half-typed idea still in its box, with the cursor in it");
+    await expect(p, () => document.querySelector(".idNote [data-a=vote]").textContent.trim() === "1" && document.querySelector(".idNote [data-a=vote]").getAttribute("aria-pressed") === "false", "their vote counted, and not shown as mine");
+    // a teammate adds an area and renames one while I'm typing: the box and its words survive the redraw
+    await p.evaluate(() => __remote({ "areas/loose": { name: "Sparks", order: 1 }, "areas/a2": { name: "Places", order: 2 } })); await p.waitForTimeout(150);
+    await expect(p, () => { const ta = document.querySelector(".idAdd textarea"); return document.querySelectorAll(".idArea").length === 2 && document.querySelector("input.idAName").value === "Sparks" && ta.value === "half a thought" && document.activeElement === ta; }, "two areas, the new name, and my words and cursor kept");
+    // an idea open in its window keeps up with new comments, and my unsaved words stay
+    await p.click(".idNote .idTx"); await p.waitForTimeout(150); await p.fill(".idBox [name=text]", "my rewrite");
+    await p.evaluate(() => { const id = Object.keys(__CampHub.project().ideas.notes).find((k) => k !== "t1"); __remote({ ["notes/" + id + "/cm/c10"]: { by: "u2", t: "Second thought", at: 7 } }); }); await p.waitForTimeout(150);
+    await expect(p, () => /Second thought/.test(document.querySelector(".idBox [data-cms]").innerText) && document.querySelector(".idBox [name=text]").value === "my rewrite", "their new comment in the open idea, my unsaved words untouched");
+    // they reword it too: saving asks before replacing their words (the fake hub answers yes)
+    await p.evaluate(() => { const id = Object.keys(__CampHub.project().ideas.notes).find((k) => k !== "t1"); window.__asked = 0; const c0 = __CampHub.confirm; __CampHub.confirm = async (t) => { if(/Someone changed this idea/.test(t)) window.__asked++; return c0(); }; __remote({ ["notes/" + id + "/text"]: "their rewrite" }); });
+    await p.click(".idBox button[type=submit]"); await p.waitForTimeout(250);
+    await expect(p, () => window.__asked === 1 && Object.values(__CampHub.project().ideas.notes).some((n) => n.text === "my rewrite"), "a question before replacing a teammate's words");
+    // undo is refused once a teammate has changed the same words since
+    await p.evaluate(() => { const id = Object.keys(__CampHub.project().ideas.notes).find((k) => k !== "t1"); __remote({ ["notes/" + id + "/text"]: "theirs again" }); });
+    await p.click("[data-a=undo]"); await p.waitForTimeout(200);
+    await expect(p, () => /can’t be undone/.test((document.getElementById("idSay") || {}).textContent || "") && Object.values(__CampHub.project().ideas.notes).some((n) => n.text === "theirs again"), "Undo declining to overwrite the teammate's later change");
+  });
+  await page(browser, "ideas: hostile text, links, colours and pictures from a teammate are shown as text and never run", "/tests/fixtures/ideas.html", async (p) => {
+    await p.evaluate(() => { window.__pwned = 0; __remote({
+      "areas/a1": { name: '<img src=x onerror="__pwned=1">', order: 1 },
+      "notes/h1": { area: "a1", order: 1, at: 1, by: 'u2"><img src=x onerror="__pwned=1">', text: '<img src=x onerror="__pwned=1"><script>__pwned=1<\/script>', c: '0;background:url(javascript:__pwned=1)', link: "javascript:__pwned=1",
+        did: 'x" onerror="__pwned=1', img: 'data:image/svg+xml,<svg onload="__pwned=1">', cm: { c1: { by: "u2", t: '<img src=x onerror="__pwned=1">', at: 1 } }, to: { t1: { k: "scene", n: '<img src=x onerror="__pwned=1">', f: 'x" onclick="__pwned=1', at: 1 } } },
+      "notes/h2": { area: "a1", order: 2, at: 2, text: "ok", link: 'https://example.com/"onmouseover="__pwned=1' } }); });
+    await p.waitForTimeout(300);
+    await p.click(".idNote .idTx"); await p.waitForTimeout(200);
+    await expect(p, () => window.__pwned === 0, "nothing run");
+    await expect(p, () => !document.querySelector("#ideasPane img, .idBox img") && ![...document.querySelectorAll("#ideasPane a, .idBox a")].some((a) => !/^https?:/.test(a.getAttribute("href"))), "no picture from an unsafe source and no link that isn't a web link");
+    await expect(p, () => /<img src=x/.test(document.querySelector(".idNote .idTx").textContent) && /<img src=x/.test(document.querySelector("input.idAName").value) && /<img src=x/.test(document.querySelector(".idBox [data-cms]").textContent), "the markup shown as plain text");
+    await expect(p, () => ![...document.querySelectorAll("#ideasPane *, .idBox *")].some((el) => [...el.attributes].some((a) => /^on/i.test(a.name))), "no event attributes anywhere");
+  });
+  await page(browser, "ideas: a viewer reads everything and can change nothing", "/tests/fixtures/ideas.html?role=viewer", async (p) => {
+    await p.evaluate(() => __remote({ "areas/a1": { name: "Sparks", order: 1 }, "notes/n1": { area: "a1", order: 1, at: 1, by: "u1", text: "Read me", votes: { u1: true }, cm: { c1: { by: "u1", t: "A comment", at: 1 } } } })); await p.waitForTimeout(200);
+    await expect(p, () => /Read me/.test(document.querySelector(".idNote").innerText) && !document.querySelector(".idAdd, [data-a=newArea], [data-a=more], [data-a=turn], input.idAName, .idNote[draggable=true]") && document.querySelector(".idNote [data-a=vote]").disabled && document.querySelector("[data-a=undo]").offsetParent === null, "the idea shown with no way to add, move, vote or turn it into anything");
+    await p.click(".idNote .idTx"); await p.waitForTimeout(150);
+    await expect(p, () => /A comment/.test(document.querySelector(".idBox").innerText) && document.querySelector(".idBox [name=text]").disabled && !document.querySelector(".idBox [name=cm], .idBox button[type=submit], .idBox [data-a=bin]"), "the idea opens read-only with its comments");
+    if(await p.evaluate(() => __writes.length) !== 0) throw new Error("expected a viewer to write nothing");
+  });
+  await page(browser, "ideas: before the database has its rule, the tab says so and keeps what was typed", "/tests/fixtures/ideas.html", async (p) => {
+    await p.evaluate(() => { window.__deny = true; });
+    await p.fill(".idAdd textarea", "Don't lose me"); await p.keyboard.press("Enter"); await p.waitForTimeout(500);
+    await expect(p, () => /Ideas can’t be saved yet/.test(document.getElementById("idTop").innerText), "the notice that the database needs its rule");
+    await expect(p, () => document.querySelectorAll(".idNote").length === 0 && document.querySelector(".idAdd textarea").value === "Don't lose me", "no idea pretending to be saved, and the words back in their box");
+    await expect(p, () => !document.querySelector("[data-a=newArea]") && document.querySelector("[data-a=undo]").offsetParent === null, "the other controls switched off");
+    // once the rule is there, Try again and the same words go in
+    await p.evaluate(() => { window.__deny = false; }); await p.click("[data-a=retry]"); await p.waitForTimeout(150);
+    await p.focus(".idAdd textarea"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+    await expect(p, () => document.querySelectorAll(".idNote").length === 1 && Object.values(__CampHub.project().ideas.notes)[0].text === "Don't lose me", "the idea saved after Try again");
+    // one refused change (not the rule) only says that change didn't save
+    await p.evaluate(() => { const w = __CampHub.writeIdeas; let n = 0; __CampHub.writeIdeas = async (pid, paths) => { if(n++ === 0) throw Object.assign(new Error("PERMISSION_DENIED"), { code: "PERMISSION_DENIED" }); return w(pid, paths); }; });
+    await p.click(".idNote [data-a=vote]"); await p.waitForTimeout(400);
+    await expect(p, () => !/Ideas can’t be saved yet/.test(document.getElementById("idTop").innerText) && /didn’t save/.test((document.getElementById("idSay") || {}).textContent || "") && document.querySelector(".idNote [data-a=vote]").textContent.trim() === "0", "one refused change reported, the vote not shown, and the tab still working");
+  });
+  await page(browser, "ideas: turn an idea into a scene (copied for the script), a role and a location", "/tests/fixtures/ideas.html?board=1", async (p) => {
+    await p.fill(".idAdd textarea", "She finds the radio."); await p.keyboard.press("Shift+Enter"); await p.keyboard.type("It's still warm."); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    await p.click(".idNote [data-a=turn]"); await p.waitForTimeout(150);
+    await p.click(".idBox button[type=submit]"); await p.waitForTimeout(150);
+    await expect(p, () => /Say where/.test(document.querySelector(".idBox [data-err]").textContent) && window.__copied === null, "a scene needs a place before anything is copied");
+    await p.fill(".idBox [name=where]", "the old shed"); await p.selectOption(".idBox [name=time]", "NIGHT");
+    await expect(p, () => document.querySelector(".idBox [data-prev]").textContent === "INT. THE OLD SHED - NIGHT", "the heading shown as it will be copied");
+    await p.click(".idBox [data-a=copy]"); await p.waitForTimeout(300);
+    await expect(p, () => window.__copied === "INT. THE OLD SHED - NIGHT\n\nShe finds the radio.\n\nIt's still warm.\n", "the heading and the idea copied");
+    await expect(p, () => /Scene: INT\. THE OLD SHED - NIGHT/.test(document.querySelector(".idNote").innerText) && !document.querySelector(".idShade"), "the idea showing what it became");
+    await p.click(".idNote [data-a=turn]"); await p.waitForTimeout(150); await p.selectOption(".idBox [name=kind]", "cast"); await p.waitForTimeout(150);
+    await p.fill(".idBox [name=name]", "taken"); await p.click(".idBox button[type=submit]"); await p.waitForTimeout(200);
+    await expect(p, () => /already on the Board/.test(document.querySelector(".idBox [data-err]").textContent) && document.querySelector(".idBox [name=name]").value === "taken", "the Board's own reason shown, and the name kept for another go");
+    await p.fill(".idBox [name=name]", "Radio host"); await p.click(".idBox button[type=submit]"); await p.waitForTimeout(300);
+    await expect(p, () => CampBoard.added.kind === "cast" && CampBoard.added.name === "Radio host" && /She finds the radio/.test(CampBoard.added.brief) && /Role: RADIO HOST/.test(document.querySelector(".idNote").innerText), "the role handed to the Board with the idea as its brief, and linked on the idea under the name the Board kept");
+    await p.click("#idSay [data-g]"); await p.waitForTimeout(100);
+    await expect(p, () => __went.join() === "board" && CampBoard.shown.join() === "cast:RADIO HOST", "Open the Board going to that role");
+    await p.click(".idNote [data-a=turn]"); await p.waitForTimeout(150); await p.selectOption(".idBox [name=kind]", "loc"); await p.waitForTimeout(150);
+    await p.fill(".idBox [name=name]", "The old shed"); await p.click(".idBox button[type=submit]"); await p.waitForTimeout(300);
+    await expect(p, () => /Location: THE OLD SHED/.test(document.querySelector(".idNote").innerText) && Object.keys(Object.values(__CampHub.project().ideas.notes)[0].to).length === 3, "the location linked too");
+  });
+  await page(browser, "ideas: without the newer Board only scenes are offered; with no script an owner starts one from the idea", "/tests/fixtures/ideas.html?scripts=0", async (p) => {
+    await p.fill(".idAdd textarea", "Opening image"); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+    await p.click(".idNote [data-a=turn]"); await p.waitForTimeout(150);
+    await expect(p, () => !document.querySelector(".idBox [name=kind]") && /no script yet/.test(document.querySelector(".idBox").innerText), "no role or location choice, and a word about there being no script");
+    await p.fill(".idBox [name=where]", "Beach"); await p.click(".idBox button[type=submit]"); await p.waitForTimeout(400);
+    await expect(p, () => window.__started && window.__started.title === "P" && window.__started.lines[0].type === "scene" && window.__started.lines[0].runs[0].t === "INT. BEACH - DAY" && window.__started.lines[1].runs[0].t === "" && window.__started.lines[2].runs[0].t === "Opening image" && location.hash === "#script=f9", "a new script made with the scene as its first lines, then opened");
+  });
+  await page(browser, "ideas: phone size", "/tests/fixtures/ideas.html", async (p) => {
+    await p.setViewportSize({ width: 390, height: 780 });
+    await p.evaluate(() => __remote({ "areas/a1": { name: "Sparks", order: 1 }, "areas/a2": { name: "Places", order: 2 }, "notes/n1": { area: "a1", order: 1, at: 1, by: "u1", text: "A long idea ".repeat(12) } })); await p.waitForTimeout(250);
+    await expect(p, () => document.documentElement.scrollWidth <= window.innerWidth + 1, "no sideways scroll of the whole page");
+    await expect(p, () => { const r = document.querySelector(".idArea").getBoundingClientRect(); return r.width <= 330 && r.left >= 0; }, "an area that fits the screen");
+    await p.click(".idNote [data-a=more]"); await p.waitForTimeout(150);
+    await expect(p, () => { const r = document.querySelector(".idMenu").getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight; }, "the idea's menu fully on screen");
+  });
+  await page(browser, "ideas: drag an idea to another area and between two ideas; pictures", "/tests/fixtures/ideas.html", async (p) => {
+    await p.evaluate(() => __remote({ "areas/a1": { name: "Sparks", order: 1 }, "areas/a2": { name: "Places", order: 2 },
+      "notes/n1": { area: "a1", order: 1, at: 1, text: "one" }, "notes/n2": { area: "a1", order: 2, at: 2, text: "two" }, "notes/n3": { area: "a1", order: 3, at: 3, text: "three" } })); await p.waitForTimeout(200);
+    const order = () => p.evaluate(() => [...document.querySelectorAll(".idArea")].map((a) => [...a.querySelectorAll(".idNote .idTx")].map((t) => t.textContent).join(",")).join(" / "));
+    await p.dragAndDrop('.idNote[data-n="n3"] .idFt', '.idNote[data-n="n1"]', { targetPosition: { x: 40, y: 4 } }); await p.waitForTimeout(250);
+    let o = await order(); if(o !== "three,one,two / ") throw new Error("expected the dragged idea first in its area, got " + o);
+    await p.dragAndDrop('.idNote[data-n="n1"] .idFt', '.idArea[data-area="a2"]'); await p.waitForTimeout(250);
+    o = await order(); if(o !== "three,two / one") throw new Error("expected the idea dropped into the other area, got " + o);
+    if(await p.evaluate(() => { const n = __CampHub.project().ideas.notes; return n.n1.area !== "a2" || n.n3.order >= n.n2.order; })) throw new Error("expected the drop stored");
+    if(await p.evaluate(() => __writes.some((w) => Object.keys(w).some((k) => !/^notes\/(n1|n3)\//.test(k))))) throw new Error("expected only the dragged ideas written");
+    // a picture: kept with the idea when Drive can't take it, as a Drive file when it can
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGP8z8Dwn4EIwESMolGFAACOpgIBvHKSUgAAAABJRU5ErkJggg==", "base64");
+    const pick = async () => { const [fc] = await Promise.all([p.waitForEvent("filechooser"), p.click('.idArea[data-area="a2"] [data-a=pick]')]); await fc.setFiles({ name: "shed.png", mimeType: "image/png", buffer: png }); await p.waitForTimeout(600); };
+    await pick();
+    await expect(p, () => { const n = Object.values(__CampHub.project().ideas.notes).find((x) => x.img); return !!n && /^data:image\/jpeg;base64,/.test(n.img) && !n.did && n.area === "a2" && !!document.querySelector('.idArea[data-area="a2"] img.idPic'); }, "a small copy of the picture kept with the idea and shown");
+    await p.evaluate(() => { window.__drive = true; }); await pick();
+    await expect(p, () => Object.values(__CampHub.project().ideas.notes).some((x) => x.did === "1AbCdEfGhIjKlMnOpQr" && !x.img), "the picture kept in Drive, with only its file id on the idea");
+    await expect(p, () => !/couldn’t be added/.test((document.getElementById("idSay") || {}).textContent || ""), "no complaint about the picture");
+    // something that isn't a picture is turned away, and says so
+    const [fc] = await Promise.all([p.waitForEvent("filechooser"), p.click('.idArea[data-area="a2"] [data-a=pick]')]);
+    const n0 = await p.evaluate(() => Object.keys(__CampHub.project().ideas.notes).length);
+    await fc.setFiles({ name: "x.png", mimeType: "image/png", buffer: Buffer.from("not a picture") }); await p.waitForTimeout(500);
+    await expect(p, () => /couldn’t be added/.test((document.getElementById("idSay") || {}).textContent || ""), "a clear message for a file that isn't a picture");
+    if(await p.evaluate(() => Object.keys(__CampHub.project().ideas.notes).length) !== n0) throw new Error("expected no idea added for a broken picture");
+  });
   await browser.close(); srv.close();
   console.log(`\n${passed} passed, ${failed} failed`);
   if(failed) process.exit(1);
