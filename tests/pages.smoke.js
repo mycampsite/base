@@ -366,6 +366,54 @@ let BASE = "";
     await p.evaluate(() => { CampBdPanel.setMode(true, "strips"); CampBdPanel.render("p1"); }); await p.waitForTimeout(500);
     await expect(p, () => document.querySelectorAll(".stp").length >= 3 && !!document.querySelector(".stpDay"), "the stripboard with day banners");
   });
+  await page(browser, "board: a role the script dropped is kept; move, keep, add, rename and remove your own", "/tests/fixtures/board.html", async (p) => {
+    const names = () => [...document.querySelectorAll("#bdBody .bdGroup[data-gname]")].map((g) => g.dataset.gname + ((g.querySelector(".bdBadge") || {}).textContent ? " [" + g.querySelector(".bdBadge").textContent + "]" : "") + ":" + g.querySelectorAll(".bdCard").length);
+    const see = async (want, what) => { const got = await p.evaluate(names); if(JSON.stringify(got) !== JSON.stringify(want)) throw new Error("expected " + what + ", got " + JSON.stringify(got)); };
+    await see(["MAGGIE [Not in the script]:2", "ZARA:0", "FRANK:1"], "the kept role first, with both actors");
+    await expect(p, () => /MAGGIE isn’t in the script any more\. Nothing was deleted\. Where should these 2 actors go\?/.test(document.querySelector(".bdGone").innerText), "the notice on the kept role");
+    await expect(p, () => /1 of 2|0 of 2/.test(document.getElementById("bdProg").innerText), "the kept role isn't counted as a role to cast");
+    // a role of your own: a taken name is refused in the form, a new one is added in capitals
+    await p.click("#bdBar [data-ba=newgroup]"); await p.fill("#bdGForm [data-gf=name]", "frank"); await p.click("#bdGForm button[type=submit]"); await p.waitForTimeout(200);
+    await expect(p, () => /“FRANK” is already on the Board/.test(document.querySelector("#bdGForm .bdErr").innerText) && !posts.length, "a taken name refused before anything is sent");
+    await p.fill("#bdGForm [data-gf=name]", "stunt  double"); await p.fill("#bdGForm [data-gf=brief]", "Tall."); await p.click("#bdGForm button[type=submit]"); await p.waitForTimeout(400);
+    await see(["MAGGIE [Not in the script]:2", "ZARA:0", "FRANK:1", "STUNT DOUBLE [Added on the Board]:0"], "the new role, marked as added on the Board");
+    await expect(p, () => !document.getElementById("bdShade") && posts[0].op === "gadd" && posts[0].brief === "Tall.", "the form closed and one request sent");
+    // everything under the kept role moves to the renamed one, and the kept role leaves
+    await p.selectOption('select[data-gmoveall="MAGGIE"]', "ZARA"); await p.waitForTimeout(400);
+    await see(["ZARA:2", "FRANK:1", "STUNT DOUBLE [Added on the Board]:0"], "both actors under ZARA and MAGGIE gone");
+    await expect(p, () => /Move these 2 actors to ZARA\?/.test(window.__asked) && /Dry and tired/.test(document.querySelector('[data-gname="ZARA"]').innerText) && /Moved 2 actors to ZARA/.test(toasts[toasts.length - 1]), "it asked first, the brief came along, and it said so");
+    // one actor moved from the card
+    await p.click('[data-gname="ZARA"] .bdCard'); await p.waitForTimeout(200); await p.selectOption("#bdShade [data-bd=moveto]", "STUNT DOUBLE"); await p.waitForTimeout(400);
+    await p.click("#bdShade [data-bd=close]"); await see(["ZARA:1", "FRANK:1", "STUNT DOUBLE [Added on the Board]:1"], "one actor moved to the role of our own");
+    // a kept location: keep it, rename it, then remove it (asking first)
+    await p.click("[data-bt=loc]"); await p.waitForTimeout(200);
+    await see(["OLD PUB [Not in the script]:1", "FARM:0"], "the kept location with its address");
+    await p.click('[data-gkeep="OLD PUB"]'); await p.waitForTimeout(400);
+    await see(["FARM:0", "OLD PUB [Added on the Board]:1"], "kept as a location of our own"); await expect(p, () => !document.querySelector(".bdGone"), "no notice left");
+    await expect(p, () => !document.querySelector('[data-gname="FARM"] [data-gremove]') && !document.querySelector('[data-gname="FARM"] [data-grename]'), "a location from the script can't be renamed or removed");
+    await p.click('[data-grename="OLD PUB"]'); await p.fill("#bdGForm [data-gf=name]", "the pub"); await p.click("#bdGForm button[type=submit]"); await p.waitForTimeout(400);
+    await see(["FARM:0", "THE PUB [Added on the Board]:1"], "renamed in place, with its address");
+    await p.evaluate(() => { window.__say = false; }); await p.click('[data-gname="THE PUB"] [data-gremove]'); await p.waitForTimeout(300);
+    await see(["FARM:0", "THE PUB [Added on the Board]:1"], "Cancel keeps it");
+    await p.evaluate(() => { window.__say = true; }); await p.click('[data-gname="THE PUB"] [data-gremove]'); await p.waitForTimeout(400);
+    await see(["FARM:0"], "removed after asking"); await expect(p, () => { const l = posts[posts.length - 1]; return l.op === "gremove" && l.expect === 1 && /Remove THE PUB\?/.test(window.__asked); }, "the remove says how many it expects to take");
+    // what the Ideas tab uses
+    const made = await p.evaluate(async () => { const a = await CampBoard.addGroup("p1", { kind: "loc", name: "lake house", brief: "Jetty." }); let again = ""; try{ await CampBoard.addGroup("p1", { kind: "loc", name: "Lake House" }); }catch(e){ again = e.message; } return [CampBoard.canAddGroup, a.name, again]; });
+    if(JSON.stringify(made) !== JSON.stringify([true, "LAKE HOUSE", "“LAKE HOUSE” is already on the Board."])) throw new Error("expected addGroup to add once and refuse the second, got " + JSON.stringify(made));
+    await see(["FARM:0", "LAKE HOUSE [Added on the Board]:0"], "the Board showing what addGroup added");
+    // someone who can only look gets none of it
+    await p.evaluate(() => { window.__viewer = true; CampBoard.render("p1"); }); await p.waitForTimeout(200);
+    await expect(p, () => !document.querySelector("[data-ba=newgroup]") && !document.querySelector("[data-gremove]") && !document.querySelector("[data-grename]"), "no add, rename or remove for a viewer");
+  });
+  await page(browser, "board: with the Google script from before v44 it is the Board it always was", "/tests/fixtures/board.html?old=1", async (p) => {
+    await expect(p, () => document.querySelectorAll("#bdBody .bdGroup[data-gname]").length === 3 && !document.querySelector(".bdGone") && !document.querySelector(".bdBadge"), "three ordinary roles, no notice, no badges");
+    await expect(p, () => !document.querySelector("[data-ba=newgroup]") && !document.querySelector("[data-gkeep]") && !document.querySelector("[data-gmoveall]") && !document.querySelector("[data-gremove]"), "none of the new buttons");
+    await p.click('[data-gname="FRANK"] .bdCard'); await p.waitForTimeout(200);
+    await expect(p, () => !!document.getElementById("bdShade") && !document.querySelector("#bdShade [data-bd=moveto]"), "a card opens as before, without Move to another role");
+    const why = await p.evaluate(async () => { try{ await CampBoard.addGroup("p1", { kind: "cast", name: "X" }); return ""; }catch(e){ return e.message; } });
+    if(!/Google script needs updating/.test(why)) throw new Error("expected addGroup to say the Google script needs updating, got " + why);
+    await expect(p, () => !posts.length, "nothing was sent");
+  });
   await browser.close(); srv.close();
   console.log(`\n${passed} passed, ${failed} failed`);
   if(failed) process.exit(1);

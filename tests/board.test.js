@@ -320,5 +320,58 @@ test("a new option starts as Considering when the Sheet has that status", () => 
   assert.strictEqual(B.checkEdit("cast", { actor: "", status: "Considering" }, ["Considering"], true), "Type something first.");   // the starting status alone isn't something
 });
 
+/* ---------- roles and locations that aren't in the script ---------- */
+const boardWith = () => ({ groupOps: 1, cast: [
+  { name: "ZARA", type: "Lead", candidates: [{ key: "cast:ZARA:1", n: 1 }] },
+  { name: "FRANK", type: "Lead", order: 1, candidates: [{ key: "cast:FRANK:1", n: 1, actor: "Bo", status: "Cast" }] },
+  { name: "DANCER", type: "Added on the Board", own: true, candidates: [{ key: "cast:DANCER:1", n: 1, actor: "Di" }] },
+  { name: "MAGGIE", type: "Not in the script", gone: true, brief: "Dry.", candidates: [{ key: "cast:MAGGIE:1", n: 1, actor: "Jo" }, { key: "cast:MAGGIE:2", n: 2, actor: "Al" }] }] });
+test("a role the script no longer has is kept, shown first, and marked", () => {
+  const g = B.groupsOf(boardWith(), "cast", "f");
+  assert.deepStrictEqual(g.map((x) => x.name), ["MAGGIE", "FRANK", "ZARA", "DANCER"]);
+  assert.deepStrictEqual(g.map((x) => [x.own, x.gone]), [[false, true], [false, false], [false, false], [true, false]]);
+  assert.deepStrictEqual(g[0].cards.map((c) => c.title), ["Jo", "Al"]); assert.strictEqual(g[0].brief, "Dry.");
+  // a Sheet read by an older Google script has no own / gone: every group is an ordinary one
+  const old = B.groupsOf({ cast: [{ name: "A", candidates: [] }] }, "cast", "f")[0];
+  assert.strictEqual(old.own, false); assert.strictEqual(old.gone, false);
+});
+test("a kept role isn't counted as a role left to cast, and isn't listed as having no options", () => {
+  const g = B.groupsOf(boardWith(), "cast", "f"), c = B.counts(g, ["Considering", "Cast"]);
+  assert.strictEqual(c.groups, 3); assert.strictEqual(c.unfilled, 1); assert.strictEqual(c.settled, 1); assert.strictEqual(c.all, 4);   // its actors still count as options
+  const empty = B.groupsOf({ cast: [{ name: "OLD", gone: true, candidates: [{ key: "cast:OLD:1", n: 1 }] }, { name: "NEW", candidates: [{ key: "cast:NEW:1", n: 1 }] }] }, "cast", "f");
+  assert.deepStrictEqual(B.filterGroups(empty, "Unfilled", "").map((x) => x.name), ["NEW"]);
+  assert.deepStrictEqual(B.filterGroups(g, "All", "jo").map((x) => x.name), ["MAGGIE"]);                                                // search still finds them
+});
+test("a typed name is stored the way the script writes names", () => {
+  assert.strictEqual(B.groupName("  featured   dancer "), "FEATURED DANCER");
+  assert.strictEqual(B.groupName("cast:x|y"), "CAST X Y");            // ":" and "|" are used inside the Sheet's hidden keys
+  assert.strictEqual(B.groupName("x".repeat(80)).length, 60);
+  assert.strictEqual(B.groupName(null), ""); assert.strictEqual(B.groupName(" : "), "");
+});
+test("a new name is checked before it is sent", () => {
+  const d = boardWith();
+  assert.strictEqual(B.checkGroupName(d, "cast", " "), "Type a name first.");
+  assert.strictEqual(B.checkGroupName(d, "cast", "frank"), "“FRANK” is already on the Board.");
+  assert.strictEqual(B.checkGroupName(d, "cast", "maggie"), "“MAGGIE” is already on the Board.");   // a kept one counts too
+  assert.strictEqual(B.checkGroupName(d, "cast", "Stunt double"), "");
+  assert.strictEqual(B.checkGroupName(d, "loc", "frank"), "");                                       // a location may share a role's name
+  assert.strictEqual(B.checkGroupName(d, "cast", "dancer", "DANCER"), "That's the name it already has.");
+  assert.strictEqual(B.checkGroupName(d, "cast", "lead dancer", "DANCER"), "");
+});
+test("where a group's options can go: the script's roles first, and only where they fit", () => {
+  const g = B.groupsOf(boardWith(), "cast", "f"), t = B.moveTargets(g, "MAGGIE");
+  assert.deepStrictEqual(t.map((x) => x.name), ["FRANK", "ZARA", "DANCER"]);
+  assert.deepStrictEqual(t.map((x) => x.room), [11, 12, 11]); assert.ok(t.every((x) => x.fits));
+  const tight = B.moveTargets(g, "MAGGIE", 2);                        // two to move, room for two under each role
+  assert.deepStrictEqual(tight.map((x) => [x.name, x.fits]), [["FRANK", false], ["ZARA", true], ["DANCER", false]]);
+  assert.ok(!B.moveTargets(g, "FRANK").some((x) => x.name === "FRANK"));
+});
+test("the notice on a kept role says nothing was deleted", () => {
+  const g = B.groupsOf(boardWith(), "cast", "f")[0];
+  assert.deepStrictEqual(B.goneText("cast", g), { title: "MAGGIE isn’t in the script any more.", text: "Nothing was deleted. Where should these 2 actors go?", noun: B.KINDS.cast.noun });
+  assert.strictEqual(B.goneText("loc", { name: "PUB", cards: [{}] }).text, "Nothing was deleted. Where should this place go?");
+  assert.strictEqual(B.goneText("loc", { name: "PUB", cards: [] }).text, "Nothing is left under it.");
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if(failed) process.exit(1);

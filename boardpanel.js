@@ -4,6 +4,10 @@
    them over. The Sheet stays the one source of truth: nothing is stored anywhere else.
    Editors can also change an option, set its status, add one or remove one right here; each change is written
    straight into the Sheet through "boardsave" (and a change made in the Sheet shows up here on the next refresh).
+   Roles and locations that aren't in the script: people can add their own, and one the script has dropped or renamed stays
+   with its options until they are moved to another, kept as your own, or removed (Code.gs v44; with an older Google script
+   none of that is offered and the Board is as it was).
+   Other parts of the hub can call CampBoard.addGroup(pid, { kind, name, brief }) and CampBoard.show(kind, name).
    The logic (links, grouping, filters) is in board.js and is tested; this file is the screen. */
 (function () {
 "use strict";
@@ -30,6 +34,9 @@ const S = {
   briefDraft: null,
   briefEdit: "",       // "kind|group" while its brief is being typed
   edit: null,          // the form being filled in: { kind, id, key, group, base, vals, busy, err, conflict }
+  gform: null,         // the "add a role / location" or "rename" form: { kind, rename, name, brief, busy, err }
+  gbusy: "",           // "kind|group" while a role / location is being kept, moved or removed
+  reveal: null,        // { kind, name }: the role / location to bring into view once it is drawn
   pid: null, fileId: ""
 };
 
@@ -175,6 +182,18 @@ span.bdStar{ cursor:default; }
 .bdBriefForm textarea{ width:100%; min-height:64px; padding:7px 10px; border-radius:9px; border:1px solid var(--uiBorder); background:rgba(255,255,255,.04); color:var(--uiText); font:inherit; font-size:13px; box-sizing:border-box; resize:vertical; outline:none; }
 .bdBriefForm div{ display:flex; gap:8px; }
 .bdGroup.shut .bdBrief, .bdGroup.shut .bdBriefAdd, .bdGroup.shut .bdBriefForm{ display:none; }
+.bdBadge{ flex:0 0 auto; height:19px; padding:0 8px; border-radius:999px; font-size:10.5px; font-weight:700; letter-spacing:.03em; display:inline-flex; align-items:center; border:1px solid var(--uiBorder); color:var(--uiMuted); white-space:nowrap; }
+.bdBadge.you{ color:#9bbcff; border-color:rgba(138,180,255,.4); }
+.bdBadge.gone{ color:#f1d39a; border-color:rgba(224,161,58,.45); }
+.bdGone{ margin:10px 2px 0; padding:10px 12px; border-radius:10px; font-size:12.5px; color:#f1d39a; background:rgba(224,161,58,.1); border:1px solid rgba(224,161,58,.25); display:grid; gap:9px; max-width:760px; }
+.bdGone b{ color:var(--uiText); font-weight:600; }
+.bdGone div{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.bdGone .bdQuick{ max-width:240px; }
+.bdGroup.shut .bdGone{ display:none; }
+.bdBriefAdd.own{ margin-left:12px; } .bdBrief + .bdBriefAdd.own, .bdBriefForm + .bdBriefAdd.own{ margin-left:2px; }
+.bdNewG{ width:100%; margin-top:22px; min-height:48px; }
+.bdNewHint{ margin:8px 2px 0; font-size:12px; color:var(--uiMuted); text-align:center; }
+.bdForm input.bdCaps{ text-transform:uppercase; } .bdForm input.bdCaps::placeholder{ text-transform:none; }
 .bdCount{ position:absolute; left:6px; bottom:6px; z-index:2; height:20px; padding:0 7px; border-radius:999px; background:rgba(0,0,0,.55); color:#fff; font-size:11px; font-weight:700; display:inline-flex; align-items:center; gap:4px; }
 .bdPh[data-bd=view]{ cursor:zoom-in; }
 .bdPhotos{ display:grid; gap:8px; }
@@ -209,6 +228,7 @@ span.bdStar{ cursor:default; }
   .bdHero{ height:min(48vh,420px); } .bdGalGrid{ grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); }
   #boardPane .bdTools{ padding:8px 10px 0; } .bdBody{ padding:4px 10px 24px; }
   .bdSearch{ flex:1 1 100%; }
+  .bdGone .bdQuick{ max-width:none; flex:1 1 100%; height:40px; } .bdGone .btn{ height:40px; flex:1 1 auto; }
 }
 `;
 const styleEl = document.createElement("style"); styleEl.textContent = css; document.head.appendChild(styleEl);
@@ -218,7 +238,8 @@ const ICON = {
   chev: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg>`,
   ext: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>`,
   refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4"/></svg>`,
-  close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>`
+  close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>`
 };
 
 /* ---------- loading ---------- */
@@ -256,6 +277,13 @@ function ensureSkeleton(box){
     <div class="bdBody" id="bdBody"></div>`;
   box.querySelector("#bdQ").value = S.q;
 }
+// The script whose casting and locations a project's Board shows: the one chosen here, else the plan's, else the first
+function fileFor(pid, p){
+  const ids = H().scriptIds(p), want = S.script[pid], planId = p.production && p.production.scriptId;
+  return ids.indexOf(want) >= 0 ? want : (ids.indexOf(planId) >= 0 ? planId : (ids[0] || ""));
+}
+// Can roles and locations be added, kept, moved and removed here? (an editor, and a Google script that knows how)
+function groupOps(p, d){ return !!(d && d.groupOps && canWrite(p)); }
 function render(pid){
   S.pid = pid;
   const hub = H(), box = document.getElementById("boardPane"); if(!hub || !box) return;
@@ -266,8 +294,7 @@ function render(pid){
     box.innerHTML = `<div class="bdBody"><div class="emptyBox bdEmpty"><b>No script in this project yet</b><p>Add a script to this project first.</p></div></div>`;
     S.fileId = ""; return;
   }
-  const want = S.script[pid], planId = p.production && p.production.scriptId;
-  const fileId = ids.indexOf(want) >= 0 ? want : (ids.indexOf(planId) >= 0 ? planId : ids[0]);
+  const fileId = fileFor(pid, p);
   if(fileId !== S.fileId){ S.fileId = fileId; S.open = null; closeDetail(true); }
   // Load now; refresh quietly when it's stale; and once the sheets exist, look again if we found none
   const rec = S.data[fileId];
@@ -285,7 +312,9 @@ function drawBar(pid, p, ids){
   const gid = d && (S.tab === "cast" ? d.castGid : d.locGid);
   const sheet = d && d.url ? `<a class="btn sm" href="${esc(d.url + (gid ? "#gid=" + gid : ""))}" target="_blank" rel="noopener" title="Open this list in Google Sheets">${ICON.ext}<span class="lbl">Open Sheet</span></a>` : "";
   const busy = rec && rec.state === "loading";
-  document.getElementById("bdBar").innerHTML = `<div class="tabs" role="tablist" aria-label="Board">${tab("cast", "Cast")}${tab("loc", "Locations")}</div><span style="flex:1"></span>${sel}
+  const noun = L.KINDS[S.tab].noun;
+  const add = groupOps(p, d) ? `<button class="btn sm" type="button" data-ba="newgroup" title="Add a ${noun} that isn't in the script" aria-label="Add a ${noun} of your own">${ICON.plus}<span class="lbl">Add ${noun}</span></button>` : "";
+  document.getElementById("bdBar").innerHTML = `<div class="tabs" role="tablist" aria-label="Board">${tab("cast", "Cast")}${tab("loc", "Locations")}</div><span style="flex:1"></span>${sel}${add}
     <button class="btn sm" type="button" data-ba="refresh" title="Read the latest from the Sheet"${busy ? " disabled" : ""}>${busy ? `<span class="spin"></span>` : ICON.refresh}<span class="lbl">Refresh</span></button>${sheet}`;
 }
 function drawTools(){
@@ -326,7 +355,8 @@ function drawBody(p){
   const tabMissing = S.tab === "cast" ? d.hasCast === false : d.hasLocations === false;
   if(tabMissing){ box.innerHTML = `<div class="emptyBox bdEmpty"><b>This sheet has no ${S.tab === "cast" ? "Casting" : "Locations"} Shortlist tab</b><p>Update the production docs (Create ▸ Crew, casting and locations) to add it.</p></div>`; return; }
   const status = S.status[S.tab], vis = L.filterGroups(groups, status, S.q);
-  if(!groups.length){ box.innerHTML = `<div class="emptyBox bdEmpty"><b>${S.tab === "cast" ? "No speaking characters found in the script" : "No locations found in the script"}</b><p>They show up once the production docs are updated.</p></div>`; return; }
+  const gops = groupOps(p, d), gnoun = L.KINDS[S.tab].noun;
+  if(!groups.length){ box.innerHTML = `<div class="emptyBox bdEmpty"><b>${S.tab === "cast" ? "No speaking characters found in the script" : "No locations found in the script"}</b><p>They show up once the production docs are updated.${gops ? " You can also add your own." : ""}</p>${gops ? `<button class="btn" type="button" data-ba="newgroup">Add a ${gnoun}</button>` : ""}</div>`; return; }
   if(!vis.length){ box.innerHTML = `<div class="emptyBox bdEmpty"><b>Nothing matches</b><p>${S.q ? "No names or notes match “" + esc(S.q) + "”." : "No options have that status."}</p><button class="btn" type="button" data-ba="clear">Clear filters</button></div>`; return; }
   const noun = S.tab === "cast" ? "actor" : "place";
   const can = canWrite(p), max = d.maxOptions || 12;
@@ -347,23 +377,43 @@ function drawBody(p){
   // cast types live in the production plan: shown (and changed) here straight away; the Sheet catches up on the next Sync
   const PP = window.CampProdPanel, ctypes = S.tab === "cast" && PP && PP.castTypes ? PP.castTypes(S.pid, S.fileId) : null;
   const typeHtml = (g) => {
+    // one that isn't in the script has no cast type or scene count: it says where it came from instead
+    if(g.own) return `<span class="bdBadge you">Added on the Board</span>`;
+    if(g.gone) return `<span class="bdBadge gone">Not in the script</span>`;
     const shown = (ctypes && ctypes[g.name]) || g.type;
     if(!ctypes || !can) return shown ? `<span class="bdGT">${esc(shown)}</span>` : "";
     const list = PP.CAST_TYPES.indexOf(shown) >= 0 || !shown ? PP.CAST_TYPES : [shown].concat(PP.CAST_TYPES);
     return `<select class="bdType" data-ctype="${esc(g.name)}" aria-label="Type for ${esc(g.name)}" title="Cast type (follows through the plan, budget and Sheets)">${shown ? "" : `<option value="" selected>Type…</option>`}${list.map((t) => `<option value="${esc(t)}"${t === shown ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
   };
   const planHint = S.tab === "cast" && can && !ctypes && PP ? `<div class="bdPlanHint">Start the shoot plan on the Schedule tab to set cast types here.</div>` : "";
+  // a role / location the script no longer has: say so, and offer where its options can go
+  const goneHtml = (g) => {
+    if(!g.gone) return "";
+    const t = L.goneText(S.tab, g), busy = S.gbusy === S.tab + "|" + g.name, dis = busy ? " disabled" : "";
+    if(!gops) return `<div class="bdGone" role="note"><span><b>${esc(t.title)}</b> ${g.cards.length ? "Nothing was deleted." : ""}</span></div>`;
+    const targets = L.moveTargets(groups, g.name, max).filter((x) => !x.gone);
+    const move = g.cards.length && targets.length ? `<select class="bdQuick" data-gmoveall="${esc(g.name)}" aria-label="Move everything under ${esc(g.name)} to another ${t.noun}"${dis}><option value="">Move ${g.cards.length === 1 ? "it" : "them"} to…</option>${targets.map((x) => `<option value="${esc(x.name)}"${x.fits ? "" : " disabled"}>${esc(x.name)}${x.fits ? "" : " (not enough room)"}</option>`).join("")}</select>` : "";
+    return `<div class="bdGone" role="note"><span><b>${esc(t.title)}</b> ${esc(t.text)}</span><div>${move}<button class="btn sm" type="button" data-gkeep="${esc(g.name)}"${dis} title="It stays on the Board as a ${t.noun} of your own, whatever the script says">Keep this ${t.noun}</button><button class="btn sm danger" type="button" data-gremove="${esc(g.name)}"${dis}>Remove…</button>${busy ? `<span class="spin"></span>` : ""}</div></div>`;
+  };
+  const ownHtml = (g) => g.own && gops ? `<button class="bdBriefAdd own" type="button" data-grename="${esc(g.name)}">rename</button><button class="bdBriefAdd own" type="button" data-gremove="${esc(g.name)}">remove</button>` : "";
+  const newHtml = gops && !S.q && (S.status[S.tab] === "All" || !S.status[S.tab]) ? `<button class="bdAdd bdNewG" type="button" data-ba="newgroup">+ Add a ${gnoun} of your own</button><div class="bdNewHint">For a ${S.tab === "cast" ? "part" : "place"} that isn’t in the script. Updating the Sheets won’t remove it.</div>` : "";
   box.innerHTML = planHint + favHtml + vis.map((g) => {
     const key = S.tab + "|" + g.name, shut = !!S.closed[key];
     const done = g.cards.find((c) => c.done);
     const sum = done ? `<span class="bdGS done">✓ ${esc(done.title)}</span>` : `<span class="bdGS">${g.cards.length ? g.cards.length + " option" + (g.cards.length === 1 ? "" : "s") : "no options yet"}</span>`;
-    const gi = groups.findIndex((x) => x.name === g.name);
-    const mv = can ? `<span class="bdMv"><button type="button" data-gmv="${esc(g.name)}" data-dir="-1" aria-label="Move ${esc(g.name)} up" title="Move up"${gi <= 0 ? " disabled" : ""}>↑</button><button type="button" data-gmv="${esc(g.name)}" data-dir="1" aria-label="Move ${esc(g.name)} down" title="Move down"${gi >= groups.length - 1 ? " disabled" : ""}>↓</button></span>` : "";
-    return `<section class="bdGroup${shut ? " shut" : ""}"><div class="bdGHRow"><button class="bdGH" type="button" data-bg="${esc(key)}" aria-expanded="${!shut}">${ICON.chev}<span class="bdGN">${esc(g.name)}</span>${ctypes && can ? "" : typeHtml(g)}${sum}</button>${ctypes && can ? typeHtml(g) : ""}${mv}</div>
-      ${briefHtml(g)}
+    const real = groups.filter((x) => !x.gone), gi = real.findIndex((x) => x.name === g.name);   // one that is no longer in the script stays at the top
+    const mv = can && !g.gone ? `<span class="bdMv"><button type="button" data-gmv="${esc(g.name)}" data-dir="-1" aria-label="Move ${esc(g.name)} up" title="Move up"${gi <= 0 ? " disabled" : ""}>↑</button><button type="button" data-gmv="${esc(g.name)}" data-dir="1" aria-label="Move ${esc(g.name)} down" title="Move down"${gi >= real.length - 1 ? " disabled" : ""}>↓</button></span>` : "";
+    const inBtn = !(ctypes && can) || g.own || g.gone;   // the cast type is a dropdown (beside the button); everything else is a label inside it
+    return `<section class="bdGroup${shut ? " shut" : ""}" data-gname="${esc(g.name)}"><div class="bdGHRow"><button class="bdGH" type="button" data-bg="${esc(key)}" aria-expanded="${!shut}">${ICON.chev}<span class="bdGN">${esc(g.name)}</span>${inBtn ? typeHtml(g) : ""}${sum}</button>${inBtn ? "" : typeHtml(g)}${mv}</div>
+      ${goneHtml(g)}${briefHtml(g)}${ownHtml(g)}
       ${g.cards.length ? `<div class="bdGrid ${S.tab}">${g.cards.map((c) => cardHtml(c, S.tab, { can })).join("")}${addBtn(g, false)}</div>` : `<div class="bdNone">${can ? addBtn(g, true) : ""}${sheetLink ? ` ${can ? "Or add" : "Add"} one in <a href="${sheetLink}" target="_blank" rel="noopener">the Sheet</a>.` : ""}</div>`}</section>`;
-  }).join("");
+  }).join("") + newHtml;
   box.scrollTop = top;
+  // a role / location someone asked to see (just added, renamed, or opened from another tab)
+  if(S.reveal && S.reveal.kind === S.tab){
+    const el = box.querySelector(`[data-gname="${CSS.escape(S.reveal.name)}"]`);
+    if(el){ S.reveal = null; try{ el.scrollIntoView({ block: "start", behavior: "smooth" }); }catch(_e){ el.scrollIntoView(); } }
+  }
 }
 
 /* ---------- the detail view ---------- */
@@ -377,7 +427,7 @@ function closeDetail(quiet){
   const el = document.getElementById("bdShade"); if(el) el.remove();
   document.removeEventListener("keydown", detailKeys, true);
   if(!quiet && lastFocus && document.body.contains(lastFocus)) lastFocus.focus();
-  S.open = null; S.edit = null;
+  S.open = null; S.edit = null; S.gform = null;
 }
 function detailKeys(e){
   if(S.edit){
@@ -421,6 +471,7 @@ function showDetail(id, keep){
   const vidHtml = vids.length ? `<div class="bdSec bdVids"><div class="bdLbl">Videos</div>${vids.map((v) => `<div class="bdVid"><div class="bdVidT">${esc(v.label)}</div><div class="bdFrame"><iframe src="${esc(v.e)}" title="${esc(c.title + " – " + v.label)}" loading="lazy" allow="encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></div></div>`).join("")}</div>` : "";
   const same = (g) => g.cards.some((x) => x.id !== c.id && x.title.toLowerCase() === c.title.toLowerCase());
   const others = can ? current().groups.filter((g) => g.name !== c.group) : [];
+  const mvTo = others.length && groupOps(S.hubP, d) ? `<select class="bdQuick" data-bd="moveto" aria-label="Move to another ${c.kind === "cast" ? "role" : "location"}" title="Moves this option, with everything in it, to another ${c.kind === "cast" ? "role" : "location"}"><option value="">Move to another ${c.kind === "cast" ? "role" : "location"}…</option>${others.filter((g) => !g.gone).map((g) => `<option value="${esc(g.name)}"${g.cards.length >= (d.maxOptions || 12) ? " disabled" : ""}>${esc(g.name)}${g.cards.length >= (d.maxOptions || 12) ? " (full)" : ""}</option>`).join("")}</select>` : "";
   const also = others.length ? `<select class="bdQuick" data-bd="alsoadd" aria-label="Also add to another ${c.kind === "cast" ? "role" : "location"}" title="Copies this option into another ${c.kind === "cast" ? "role" : "location"}"><option value="">Also add to another ${c.kind === "cast" ? "role" : "location"}…</option>${others.map((g) => `<option value="${esc(g.name)}"${same(g) ? " disabled" : ""}>${esc(g.name)}${same(g) ? " (already there)" : ""}</option>`).join("")}</select>` : "";
   const html = `<div class="bdShade" id="bdShade"><div class="bdDlg view ${c.kind}" role="dialog" aria-modal="true" aria-label="${esc(c.title)}">
     <div class="bdDHead"><div style="flex:1;min-width:0"><h2>${esc(c.title)}</h2><div class="bdDMeta">${esc(c.group)}${c.groupType ? " · " + esc(c.groupType) : ""}</div></div>${favT}<button class="iconBtn" type="button" data-bd="close" aria-label="Close" title="Close (Esc)">${ICON.close}</button></div>
@@ -434,7 +485,7 @@ function showDetail(id, keep){
       ${hint ? `<div class="bdHint">${esc(hint)}</div>` : ""}
     </div>
     ${vidHtml}
-    <div class="bdDFoot">${can ? `<button class="bdDel" type="button" data-bd="delete">Delete option</button>` : ""}<span class="sp"></span>${also}${rowLink ? `<a class="btn sm" href="${rowLink}" target="_blank" rel="noopener" title="Open this row in Google Sheets">${ICON.ext}<span class="lbl">Sheet</span></a>` : ""}${can ? `<button class="btn sm primary" type="button" data-bd="edit">Edit</button>` : ""}</div>
+    <div class="bdDFoot">${can ? `<button class="bdDel" type="button" data-bd="delete">Delete option</button>` : ""}<span class="sp"></span>${mvTo}${also}${rowLink ? `<a class="btn sm" href="${rowLink}" target="_blank" rel="noopener" title="Open this row in Google Sheets">${ICON.ext}<span class="lbl">Sheet</span></a>` : ""}${can ? `<button class="btn sm primary" type="button" data-bd="edit">Edit</button>` : ""}</div>
   </div></div>`;
   const old = document.getElementById("bdShade"), oldDlg = old && old.querySelector(".bdDlg"), top = keep && oldDlg ? oldDlg.scrollTop : 0;
   if(old) old.remove();
@@ -456,6 +507,7 @@ function showDetail(id, keep){
   shade.addEventListener("change", (e) => {
     if(e.target.dataset && e.target.dataset.bd === "status") quickStatus(c, e.target.value);
     else if(e.target.dataset && e.target.dataset.bd === "alsoadd") alsoAdd(c, e.target.value, e.target);
+    else if(e.target.dataset && e.target.dataset.bd === "moveto") moveOption(c, e.target.value, e.target);
   });
   shade.addEventListener("error", onImgError, true);
   const hd = document.getElementById("bdHero"); let x0 = null;
@@ -479,12 +531,19 @@ function setData(fn){
   const rec = S.data[S.fileId]; if(!rec || !rec.d) return;
   S.data[S.fileId] = Object.assign({}, rec, { state: "ok", d: fn(rec.d), at: Date.now() });
 }
-async function post(body){
-  const res = await H().ripPost(Object.assign({ action: "boardsave", fileId: S.fileId }, body));
+async function post(body, fileId){
+  const res = await H().ripPost(Object.assign({ action: "boardsave", fileId: fileId || S.fileId }, body));
   if(res && res.ok === false){
-    const e = new Error(res.error || "The Sheet didn't accept that change."); e.gone = !!res.gone; throw e;
+    const old = res.error === "Unknown change." && /^(g|move$)/.test(String(body.op || ""));   // a Google script from before v44
+    const e = new Error(old ? "Camp's Google script needs updating before the Board can do that." : (res.error || "The Sheet didn't accept that change.")); e.gone = !!res.gone; throw e;
   }
   return res;
+}
+// An answer that carries the whole Board (rows moved in the Sheet): show that; otherwise read the Sheet again
+function useBoard(res, fileId){
+  fileId = fileId || S.fileId;
+  if(res && res.board && res.board.ok) S.data[fileId] = { state: "ok", d: res.board, at: Date.now() };
+  else load(fileId, true);
 }
 function afterSheetMoved(){ load(S.fileId, true); }   // rows moved (added / removed): read the true row numbers again
 // Copy an option into another role / location: a new option there with the same name, photos, contact, notes, showreels and
@@ -566,7 +625,7 @@ async function moveCard(c, to, silent){
 }
 // Move a whole role / location up or down the page; the order is kept in the Sheet (Board Details) so the team sees it too
 async function moveGroupTo(name, dir){
-  const kind = S.tab, names = current().groups.map((g) => g.name), next = L.moveGroup(names, name, dir);
+  const kind = S.tab, names = current().groups.filter((g) => !g.gone).map((g) => g.name), next = L.moveGroup(names, name, dir);
   if(next.join("|") === names.join("|")) return;
   const before = S.data[S.fileId] && S.data[S.fileId].d;
   setData((d) => L.withGroupOrder(d, kind, next));
@@ -590,6 +649,149 @@ async function deleteCard(c){
   }catch(err){ H().toast("Couldn't delete: " + ((err && err.message) || err), "err"); if(err && err.gone) afterSheetMoved(); }
   if(S.pid) render(S.pid);
 }
+/* ---------- roles and locations that aren't in the script: add your own, rename, keep, move, remove ---------- */
+// Bring a role / location into view (after it is added or renamed, or when another tab points at it)
+function show(kind, name){
+  S.tab = kind === "loc" ? "loc" : "cast"; lsSet(KEY, S.tab);
+  S.q = ""; S.status[S.tab] = "All"; S.closed[S.tab + "|" + name] = false;
+  S.reveal = { kind: S.tab, name: String(name || "") };
+  const q = document.getElementById("bdQ"); if(q) q.value = "";
+  if(S.pid) render(S.pid);
+}
+function openGroupForm(rename){
+  S.gform = { kind: S.tab, rename: rename || "", name: rename || "", brief: "", busy: false, err: "" };
+  if(!document.getElementById("bdShade")) lastFocus = document.activeElement;
+  showGroupForm();
+}
+function closeGroupForm(){
+  const f = S.gform; if(!f || f.busy) return;
+  S.gform = null;
+  const el = document.getElementById("bdShade"); if(el) el.remove();
+  if(lastFocus && document.body.contains(lastFocus)) lastFocus.focus();
+}
+function showGroupForm(){
+  const f = S.gform; if(!f) return;
+  const noun = L.KINDS[f.kind].noun, cast = f.kind === "cast", dis = f.busy ? " disabled" : "";
+  const html = `<div class="bdShade" id="bdShade"><div class="bdDlg add ${f.kind}" role="dialog" aria-modal="true" aria-label="${f.rename ? "Rename " + esc(f.rename) : "Add a " + noun}">
+    <div class="bdDBody"><div class="bdDHead"><h2>${f.rename ? "Rename " + esc(f.rename) : "Add a " + noun}</h2><button class="iconBtn" type="button" data-gf="cancel" aria-label="Close" title="Close (Esc)">${ICON.close}</button></div>
+    <form class="bdForm" id="bdGForm" novalidate>
+      <label>Name<input class="bdCaps" data-gf="name" value="${esc(f.name)}" maxlength="${L.MAX_NAME}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${cast ? "Radio host" : "The old shed"}"${dis}></label>
+      ${f.rename ? "" : `<label>Brief (optional)<textarea data-gf="brief" placeholder="${cast ? "Who is this character? Age, look, what they need from the actor." : "What the place needs: look, feel, access, constraints."}"${dis}>${esc(f.brief)}</textarea></label>`}
+      ${f.err ? `<div class="bdErr" role="alert">${esc(f.err)}</div>` : ""}
+      <div class="bdDFoot"><span class="sp"></span><button class="btn sm" type="button" data-gf="cancel"${dis}>Cancel</button><button class="btn sm primary" type="submit"${dis}>${f.busy ? `<span class="spin"></span>` : ""}${f.rename ? "Rename" : "Add"}</button></div>
+      <div class="bdKeys">${f.rename ? "Its options, brief and place on the page come with it." : "For a " + (cast ? "part" : "place") + " that isn’t in the script. It’s saved in the Sheet, and updating the Sheets won’t remove it."} Names are kept in capitals, like the script’s.</div>
+    </form></div></div></div>`;
+  const old = document.getElementById("bdShade"); if(old) old.remove();
+  document.body.insertAdjacentHTML("beforeend", html);
+  const shade = document.getElementById("bdShade"), form = shade.querySelector("#bdGForm");
+  form.addEventListener("input", (ev) => { const n = ev.target.dataset && ev.target.dataset.gf; if(n === "name" || n === "brief") f[n] = ev.target.value; });
+  form.addEventListener("submit", (ev) => { ev.preventDefault(); saveGroupForm(); });
+  shade.addEventListener("click", (ev) => { if(ev.target === shade || ev.target.closest("[data-gf=cancel]")) closeGroupForm(); });
+  shade.addEventListener("keydown", (ev) => {
+    if(ev.key === "Escape"){ ev.preventDefault(); ev.stopPropagation(); closeGroupForm(); }
+    else if(ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)){ ev.preventDefault(); saveGroupForm(); }
+  });
+  const first = form.querySelector("[data-gf=name]"); if(first && !f.busy){ first.focus(); if(f.rename && !f.err) first.select(); }
+}
+async function saveGroupForm(){
+  const f = S.gform; if(!f || f.busy) return;
+  const bad = L.checkGroupName((S.data[S.fileId] || {}).d, f.kind, f.name, f.rename);
+  if(bad){ f.err = bad; showGroupForm(); return; }
+  f.busy = true; f.err = ""; showGroupForm();
+  try{
+    const res = await post(f.rename ? { kind: f.kind, op: "gmove", group: f.rename, to: f.name, create: true } : { kind: f.kind, op: "gadd", name: f.name, brief: f.brief.trim() });
+    if(S.gform !== f) return;
+    useBoard(res);
+    const name = f.rename ? res.to : res.group;
+    S.gform = null; const el = document.getElementById("bdShade"); if(el) el.remove();
+    H().toast(f.rename ? "Renamed to " + name + "." : name + " added. Updating the Sheets won’t remove it.", "ok");
+    show(f.kind, name);
+  }catch(err){
+    if(S.gform !== f) return;
+    f.busy = false; f.err = (err && err.message) || String(err);
+    if(err && err.gone) afterSheetMoved();
+    showGroupForm();
+  }
+}
+// Keep, move or remove a whole role / location: one request, answered with the Board as it now is
+async function groupAct(kind, name, body, done){
+  if(S.gbusy) return;
+  S.gbusy = kind + "|" + name;
+  if(S.pid) render(S.pid);
+  try{
+    const res = await post(Object.assign({ kind }, body));
+    useBoard(res);
+    H().toast(done(res), "ok");
+  }catch(err){
+    H().toast(((err && err.message) || String(err)), "err", 9000);
+    if(err && err.gone) afterSheetMoved();
+  }
+  S.gbusy = "";
+  if(S.pid) render(S.pid);
+}
+function findGroup(name){ return current().groups.find((g) => g.name === name) || null; }
+function keepGroup(name){
+  const kind = S.tab, g = findGroup(name); if(!g) return;
+  groupAct(kind, name, { op: "gkeep", group: name }, () => name + " stays on the Board.");
+}
+async function removeGroup(name){
+  const kind = S.tab, g = findGroup(name); if(!g || S.gbusy) return;
+  const n = g.cards.length, what = kind === "cast" ? "actor" : "place";
+  const text = n ? (n === 1 ? "The " + what + " under it is" : "The " + n + " " + what + "s under it are") + " removed from the Sheet too. This can’t be undone from here." : "Nothing is saved under it. It’s removed from the Sheet too.";
+  if(!(await H().confirm("Remove " + name + "?", text, "Remove", true))) return;
+  groupAct(kind, name, { op: "gremove", group: name, expect: n }, () => name + " removed.");
+}
+async function moveGroupAll(name, to, sel){
+  const kind = S.tab, g = findGroup(name);
+  if(sel) sel.value = "";
+  if(!g || !to || S.gbusy) return;
+  const n = g.cards.length, what = kind === "cast" ? "actor" : "place";
+  if(!(await H().confirm("Move " + (n === 1 ? "this " + what : "these " + n + " " + what + "s") + " to " + to + "?", "Everything saved with " + (n === 1 ? "it" : "them") + " comes along. " + name + " then leaves the Board.", "Move", false))) return;
+  S.reveal = { kind, name: to };
+  groupAct(kind, name, { op: "gmove", group: name, to }, (res) => "Moved " + (res.moved === 1 ? "1 " + what : res.moved + " " + what + "s") + " to " + to + ".");
+}
+// The detail view's "Move to another role…": this one option, with everything in it
+async function moveOption(c, to, sel){
+  if(!to || S.moveBusy) return;
+  S.moveBusy = true; if(sel) sel.disabled = true;
+  try{
+    const res = await post({ kind: c.kind, op: "move", rowKey: c.key, to });
+    useBoard(res);
+    H().toast("Moved to " + to + ".", "ok");
+    S.moveBusy = false;
+    if(S.pid) render(S.pid);
+    const id = S.fileId + "|" + res.key;
+    if(findCard(id)) showDetail(id, true); else closeDetail();
+    return;
+  }catch(err){
+    H().toast("Couldn’t move: " + ((err && err.message) || err), "err", 9000);
+    if(err && err.gone) afterSheetMoved();
+  }
+  S.moveBusy = false;
+  if(sel){ sel.disabled = false; sel.value = ""; }
+}
+// For other parts of the hub (the Ideas tab turns a note into a role or a location). Resolves with { name } as stored;
+// rejects with an Error whose message can be shown to a person as it is.
+async function addGroup(pid, o){
+  const hub = H(), p = hub && hub.project(pid);
+  if(!p) throw new Error("That project isn’t open.");
+  if(!canWrite(p)) throw new Error("You can look at this project, but not change it.");
+  const fileId = fileFor(pid, p), kind = o && o.kind === "loc" ? "loc" : "cast";
+  if(!fileId) throw new Error("Add a script to this project first.");
+  const cur = await hub.ripGet({ action: "boarddata", fileId });
+  if(cur && cur.ok === false && (cur.reason === "none" || cur.reason === "missing" || cur.reason === "trashed")) throw new Error("Create the production docs for this script first: the Board keeps its roles and locations in that Sheet.");
+  if(!cur || cur.ok === false) throw new Error((cur && cur.error) || "Couldn’t read the casting and locations sheet.");
+  if(!cur.groupOps) throw new Error("Camp’s Google script needs updating before roles and locations can be added to the Board.");
+  if(kind === "cast" ? cur.hasCast === false : cur.hasLocations === false) throw new Error("Update the production docs first: the Sheet has no " + (kind === "cast" ? "Casting" : "Locations") + " Shortlist tab.");
+  const bad = L.checkGroupName(cur, kind, o && o.name);
+  if(bad) throw new Error(bad);
+  const res = await post({ kind, op: "gadd", name: o.name, brief: String((o && o.brief) || "").trim() }, fileId);
+  useBoard(res, fileId);
+  const pane = document.getElementById("boardPane");
+  if(S.pid === pid && pane && !pane.classList.contains("hidden")) render(pid);
+  return { name: res.group };
+}
+
 /* ---------- the photo area of the detail view: the cover, and every other photo cycled in the same place ---------- */
 function heroBody(c, i){
   const n = c.photos.length, u = c.photos[i], src = u ? L.viewSrc(u, true) : "", can = canWrite(S.hubP);
@@ -897,8 +1099,15 @@ function wire(box, pid, p){
       if(k === "refresh") load(S.fileId, true);
       else if(k === "clear"){ S.q = ""; S.status[S.tab] = "All"; const q = box.querySelector("#bdQ"); if(q) q.value = ""; drawTools(); drawBody(p); }
       else if(k === "create") H().createDocs(ba);
+      else if(k === "newgroup") openGroupForm("");
       return;
     }
+    const gk = t.closest("[data-gkeep]");
+    if(gk){ if(!gk.disabled) keepGroup(gk.dataset.gkeep); return; }
+    const gr = t.closest("[data-gremove]");
+    if(gr){ if(!gr.disabled) removeGroup(gr.dataset.gremove); return; }
+    const gn = t.closest("[data-grename]");
+    if(gn){ openGroupForm(gn.dataset.grename); return; }
     const gm = t.closest("[data-gmv]");
     if(gm){ if(!gm.disabled) moveGroupTo(gm.dataset.gmv, Number(gm.dataset.dir)); return; }
     const bg = t.closest("[data-bg]");
@@ -942,6 +1151,7 @@ function wire(box, pid, p){
   };
   box.onchange = (e) => {
     if(e.target.id === "bdScript"){ S.script[pid] = e.target.value; render(pid); return; }
+    if(e.target.dataset && e.target.dataset.gmoveall != null){ moveGroupAll(e.target.dataset.gmoveall, e.target.value, e.target); return; }
     const ct = e.target.dataset && e.target.dataset.ctype;
     if(ct != null && e.target.value && window.CampProdPanel){
       window.CampProdPanel.setCastType(pid, ct, e.target.value);
@@ -961,9 +1171,9 @@ document.addEventListener("visibilitychange", () => {
 });
 // Keep the Board close to the Sheet while it's on screen and nobody is typing
 setInterval(() => {
-  if(document.visibilityState !== "visible" || !S.pid || !S.fileId || S.edit) return;
+  if(document.visibilityState !== "visible" || !S.pid || !S.fileId || S.edit || S.gform || S.gbusy) return;
   const box = document.getElementById("boardPane"); if(!box || box.classList.contains("hidden")) return;
   const rec = S.data[S.fileId]; if(rec && rec.state === "ok" && Date.now() - rec.at > 45000) load(S.fileId, true);
 }, 15000);
-window.CampBoard = Object.assign(window.CampBoard || {}, { render, reload: () => S.fileId && load(S.fileId, true) });
+window.CampBoard = Object.assign(window.CampBoard || {}, { render, reload: () => S.fileId && load(S.fileId, true), addGroup, canAddGroup: true, show });
 })();
