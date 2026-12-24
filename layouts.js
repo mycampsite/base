@@ -3,8 +3,6 @@
      pen, rect, ellipse, line, arrow, text, note, img (picture), link (web / video card), kit (lighting & set pieces).
    Stored in Firebase at projects/<pid>/layouts/<lid> = { name, at, by, order, items: { <id>: item } }, one entry per item,
    so two people drawing at once don't overwrite each other. ⚠ needs the layouts rule (projects/$pid/layouts).
-   Deleting a layout puts one more entry in its items, _bin = { t:"bin", x:0, y:0, at, by } (an item, so the layouts rule already allows
-   it). Everything else stays as it was, and taking that entry out again puts the layout back.
    If the database refuses (no rule yet), layouts are kept on this device and a toast says so.
    item = { t, x, y, w, h, r (degrees), z (stacking), c (colour), sw (line width), fs (font size), text, pts ("x,y x,y" from x,y),
             k (kit piece), lbl (label), src (picture), url } */
@@ -181,11 +179,7 @@ const S = {
 };
 const viewOf = (lid) => S.view[lid] || (S.view[lid] = { x:-80, y:-60, z:1 });
 
-const binned = (L) => !!(L && L.items && L.items._bin);
-// The layouts on show, and the ones in the Bin
-function layoutsOf(pid){ const all = allLayouts(pid), out = {}; Object.keys(all).forEach((k) => { if(!binned(all[k])) out[k] = all[k]; }); return out; }
-const binnedIds = () => { const all = allLayouts(S.pid); return Object.keys(all).filter((k) => binned(all[k])).sort((a, b) => (all[b].items._bin.at || 0) - (all[a].items._bin.at || 0)); };
-function allLayouts(pid){
+function layoutsOf(pid){
   if(S.denied[pid]){ if(!S.local[pid]){ try{ S.local[pid] = JSON.parse(lsGet(LOCAL(pid)) || "{}") || {}; }catch(_e){ S.local[pid] = {}; } } return S.local[pid]; }
   const p = H() && H().project(pid);
   return (p && p.layouts && typeof p.layouts === "object") ? p.layouts : {};
@@ -200,13 +194,13 @@ function curLid(){
 }
 const curItems = () => { const L = layoutsOf(S.pid)[curLid()]; return (L && L.items) || {}; };
 
-// write { "<lid>/items/<id>": item | null, ... } — straight into Firebase, or this device's copy when refused. Answers false if it was kept nowhere
+// write { "<lid>/items/<id>": item | null, ... } — straight into Firebase, or this device's copy when refused
 function write(paths){
   const pid = S.pid;
-  if(S.denied[pid]){ applyLocal(pid, paths); return Promise.resolve(true); }
+  if(S.denied[pid]){ applyLocal(pid, paths); return Promise.resolve(); }
   const hub = H();
-  if(!hub || !hub.writeLayouts){ S.denied[pid] = true; applyLocal(pid, paths); return Promise.resolve(true); }
-  return Promise.resolve().then(() => hub.writeLayouts(pid, paths)).then(() => true, (err) => {
+  if(!hub || !hub.writeLayouts){ S.denied[pid] = true; applyLocal(pid, paths); return Promise.resolve(); }
+  return Promise.resolve().then(() => hub.writeLayouts(pid, paths)).catch((err) => {
     const m = String((err && (err.code || err.message)) || err);
     if(/permission|denied/i.test(m)){
       // keep working on this device: start from what the team copy had, add this change
@@ -214,10 +208,7 @@ function write(paths){
       S.denied[pid] = true; applyLocal(pid, paths);
       hub.toast("Layouts aren't shared yet: the database needs the layouts rule. They're kept on this device for now.", "err", 6000);
       draw(true);
-      return true;
-    }
-    hub.toast("Couldn't save that change: " + m, "err", 4000);
-    return false;
+    } else hub.toast("Couldn't save that change: " + m, "err", 4000);
   });
 }
 function applyLocal(pid, paths){
@@ -243,9 +234,7 @@ function commit(changes, noUndo){
   write(paths); draw(true);
 }
 function stepUndo(back){
-  const from = back ? S.undo : S.redo, to = back ? S.redo : S.undo; let e = from.pop();
-  while(e && !layoutsOf(S.pid)[e.lid]) e = from.pop();   // its layout has gone to the Bin
-  if(!e) return;
+  const from = back ? S.undo : S.redo, to = back ? S.redo : S.undo, e = from.pop(); if(!e) return;
   to.push(e);
   if(e.lid !== curLid()){ S.lid[S.pid] = e.lid; }
   commit(back ? e.before : e.after, true);
@@ -274,37 +263,11 @@ async function dupLayout(lid){
 }
 async function delLayout(lid){
   const L = layoutsOf(S.pid)[lid]; if(!L) return;
-  const ok = await H().confirm("Delete “" + (L.name || "Layout") + "”?", "It moves to the Bin for everyone in this project. You can put it back from there.", "Delete", true); if(!ok) return;
-  endEdit();
-  const mark = { t:"bin", x:0, y:0, at:Date.now(), by:(H().uid && H().uid()) || "" };
-  await write({ [lid + "/items/_bin"]:mark });
-  const now = allLayouts(S.pid)[lid]; if(now && !S.denied[S.pid]) (now.items = now.items || {})._bin = mark;   // show it straight away
+  const ok = await H().confirm("Delete “" + (L.name || "Layout") + "”?", "It's removed for everyone in this project. This can't be undone.", "Delete", true); if(!ok) return;
+  await write({ [lid]:null });
+  const p = H().project(S.pid); if(p && p.layouts && !S.denied[S.pid]) delete p.layouts[lid];
   if(S.lid[S.pid] === lid) S.lid[S.pid] = null;
   S.sel = []; S.listSig = ""; S.sig = ""; draw(true);
-}
-function openBin(){
-  if(!window.CampBin) return;
-  const pid = S.pid, when = (t) => (t ? "Deleted " + new Date(t).toLocaleString(undefined, { day:"numeric", month:"short", hour:"numeric", minute:"2-digit" }) : "Deleted");
-  const show = () => { if(S.pid === pid){ S.listSig = ""; S.sig = ""; draw(true); } };
-  // what's on it, without the Bin's own entry
-  const clean = (L) => { const items = Object.assign({}, L.items); delete items._bin; return Object.assign({}, L, { items }); };
-  window.CampBin.openBox({
-    title:"Deleted layouts", text:"Put one back and it returns just as it was.", empty:"Nothing here. Layouts you delete wait here until you put them back.",
-    load:async () => binnedIds().map((id) => { const L = allLayouts(pid)[id]; return { id, name:L.name || "Layout", sub:when(L.items._bin.at), pic:thumbSvg(clean(L)) }; }),
-    back:async (x) => {
-      const L = allLayouts(pid)[x.id]; if(!L) throw new Error("It isn't in the Bin any more: someone else has just deleted it.");
-      if(!(await write({ [x.id + "/items/_bin"]:null }))) throw new Error("Couldn't put it back. Check your connection and try again.");
-      const now = allLayouts(pid)[x.id]; if(now && now.items) delete now.items._bin;
-      S.lid[pid] = x.id; lsSet("Camp_LAYOUTS_LAST_" + pid, x.id); S.sel = []; show(); setTimeout(fitAll, 0);
-      H().toast("“" + x.name + "” is back.", "ok");
-    },
-    gone:async (x) => {
-      if(!(await write({ [x.id]:null }))) throw new Error("Couldn't delete it. Check your connection and try again.");
-      const p = H().project(pid); if(p && p.layouts && !S.denied[pid]) delete p.layouts[x.id];
-      show();
-    },
-    sure:(x) => H().confirm("Delete “" + x.name + "” for good?", "It leaves the Bin for everyone in this project. This can't be undone.", "Delete for good", true)
-  });
 }
 
 // ---------- screen ----------
@@ -314,7 +277,6 @@ const css = `
 .lyList{ width:200px; flex:none; display:flex; flex-direction:column; border-right:1px solid var(--uiBorder); background:#181818; }
 .lyListHd{ display:flex; align-items:center; justify-content:space-between; padding:10px 10px 8px 12px; font-weight:700; font-size:13px; }
 .lyListHd button{ height:28px; padding:0 10px; border-radius:8px; border:1px solid var(--uiBorder); background:rgba(255,255,255,.05); color:var(--uiText); cursor:pointer; font:inherit; font-size:12px; font-weight:600; }
-.lyListHd button[hidden]{ display:none; } .lyHdB{ display:flex; gap:6px; }
 .lyItems{ flex:1; overflow:auto; padding:0 8px 10px; display:flex; flex-direction:column; gap:8px; }
 .lyCard{ position:relative; border:1px solid var(--uiBorder); border-radius:9px; background:#1d1d1d; cursor:pointer; padding:0; text-align:left; color:var(--uiText); font:inherit; overflow:hidden; }
 .lyCard.on{ border-color:#7fb6ff; box-shadow:0 0 0 1px #7fb6ff; }
@@ -406,7 +368,7 @@ function mount(){
   const pane = document.getElementById("layoutsPane"); if(!pane) return false;
   if(!document.getElementById("lyCss")){ const st = document.createElement("style"); st.id = "lyCss"; st.textContent = css; document.head.appendChild(st); }
   pane.innerHTML = `<div class="lyWrap">
-    <aside class="lyList"><div class="lyListHd"><span>Layouts</span><span class="lyHdB"><button type="button" data-ly="bin" title="Deleted layouts" hidden>Bin</button><button type="button" data-ly="new">＋ New</button></span></div><div class="lyItems"></div></aside>
+    <aside class="lyList"><div class="lyListHd"><span>Layouts</span><button type="button" data-ly="new">＋ New</button></div><div class="lyItems"></div></aside>
     <div class="lyMain"><div class="lyBar"></div>
       <div class="lyStage" tabindex="0"><svg class="lySvg" xmlns="http://www.w3.org/2000/svg">${DEFS}<rect class="lyBg" x="-100000" y="-100000" width="200000" height="200000" fill="url(#lyDots)"/><g class="lyWorld"><g class="lyItemsG"></g><g class="lyOver"></g></g></svg>
         <div class="lyHint">Scroll to pan · Ctrl/⌘ + scroll to zoom · Paste images or links</div></div>
@@ -429,13 +391,12 @@ function draw(force){
   if(!EL) return;
   const Ls = layoutsOf(S.pid), ids = orderedIds(Ls), lid = curLid(), edit = canEdit();
   // the list
-  const nBin = binnedIds().length, lsig = JSON.stringify(ids.map((k) => [k, Ls[k].name, Ls[k].at])) + lid + "|" + nBin + edit;
+  const lsig = JSON.stringify(ids.map((k) => [k, Ls[k].name, Ls[k].at])) + lid;
   if(force || lsig !== S.listSig){
     S.listSig = lsig;
     EL.list.innerHTML = ids.map((k) => `<div class="lyCard${k === lid ? " on" : ""}" data-lid="${esc(k)}" role="button" tabindex="0">${thumbSvg(Ls[k])}<b>${esc(Ls[k].name || "Layout")}</b>${edit ? `<button type="button" class="lyMore" data-lymore="${esc(k)}" aria-label="More for ${esc(Ls[k].name || "layout")}">⋯</button>` : ""}</div>`).join("")
       || `<div style="font-size:12px;color:var(--uiMuted);padding:4px">No layouts yet.</div>`;
     EL.pane.querySelector("[data-ly=new]").hidden = !edit;
-    const bin = EL.pane.querySelector("[data-ly=bin]"); bin.hidden = !edit || !nBin; bin.title = "Deleted layouts (" + nBin + ")";
   }
   drawBar();
   EL.stage.dataset.tool = edit ? S.tool : "hand";
@@ -617,7 +578,6 @@ function wire(){
     if(b.dataset.sw){ S.sw = Number(b.dataset.sw); restroke(S.sw); draw(); return; }
     const a = b.dataset.ly;
     if(a === "new") newLayout();
-    else if(a === "bin") openBin();
     else if(a === "kit"){ S.kitOpen = !S.kitOpen; draw(); }
     else if(a === "img") EL.file.click();
     else if(a === "link") H().prompt("Add a link", "Web or video link (YouTube, Vimeo, Instagram, a site…)", "").then((u) => { if(u) addLink(u); });

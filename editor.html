@@ -275,7 +275,7 @@
     pointer-events:none;
   }
 
-  /* Draft name & date (Review > Draft): title page bottom-right, and top of every page */
+  /* Draft name & date (Format > Pages): title page bottom-right, and top of every page */
   .tpDraft{
     position:absolute; right: calc(var(--m-right-mm) * 1mm); bottom: calc(var(--m-bot-mm) * 1mm); min-height: calc(24 * 1mm);
     text-align:right; font-family: var(--font-stack); font-size: calc(var(--font-size-pt) * 1pt);
@@ -547,25 +547,6 @@
   .revList{ display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; margin-top:8px; }
   .revList button{ font:inherit; font-size:12.5px; color:inherit; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.13); border-radius:8px; height:32px; padding:0 8px; cursor:pointer; display:flex; align-items:center; gap:7px; }
   .revList button.on{ background:rgba(255,255,255,.18); border-color:rgba(255,255,255,.55); }
-  /* Review menu: the Draft & Review switch */
-  .rvOffTag{ margin-left:5px; padding:1px 5px; border-radius:6px; font-size:10px; font-weight:700; background:rgba(242,201,76,.18); color:#f2c94c; }
-  :root[data-theme="light"] .rvOffTag{ background:rgba(150,105,0,.12); color:#7a5600; }
-  .rvSwitch{ flex:none; position:relative; width:30px; height:18px; border-radius:9px; background:rgba(128,128,128,.45); transition:background .15s; }
-  .rvSwitch::after{ content:""; position:absolute; left:2px; top:2px; width:14px; height:14px; border-radius:50%; background:#fff; transition:transform .15s; }
-  #mReviewMode[aria-checked="true"] .rvSwitch{ background:#3f9d63; }
-  #mReviewMode[aria-checked="true"] .rvSwitch::after{ transform:translateX(12px); }
-  .rvNote{ max-width:250px; padding:0 10px 8px; font-size:12px; line-height:1.4; color:var(--uiMuted); }
-  .rvCount{ font-size:12px; color:var(--uiMuted); }
-  #menu-review{ min-width:250px; }
-  #menu-review .item:disabled{ opacity:.45; cursor:default; }
-  @media (max-width: 760px){   /* no room for the word: a dot on the menu name */
-    .menubar{ gap:2px !important; }
-    #reviewBtn{ position:relative; }
-    .rvOffTag{ position:absolute; top:0; right:0; width:6px; height:6px; margin:0; padding:0; border-radius:50%; font-size:0; background:#f2c94c; }
-  }
-  body.reviewOff #sideTabComments, body.reviewOff #sideTabResolved, body.reviewOff .cmtAddBtn{ display:none; }
-  #scriptEditor .line.rvFlash{ animation: rvFlash 1.8s ease-out; border-radius:2px; }
-  @keyframes rvFlash{ 0%, 40%{ background:rgba(242,201,76,.45); } 100%{ background:transparent; } }
   .revInfo{ font-size:12.5px; color:rgba(255,255,255,.65); margin-top:10px; line-height:1.5; }
   .revInfo b{ color:#fff; }
   .revBtns{ display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
@@ -2227,7 +2208,6 @@ body.ctxOpen #smartMenu, body.ctxOpen #charMenu, body.ctxOpen #sceneLocMenu, bod
   <div class="campLoad"><span class="spin"></span><div id="loadMsg">Opening your script…</div><div class="campBar"><i id="loadBar"></i></div></div>
   <script>(function(){ var p = 6, b = document.getElementById("loadBar"), t = setInterval(function(){ if(!b.isConnected || document.getElementById("loading").style.display === "none"){ clearInterval(t); return; } p += Math.max(0.15, (90 - p) * 0.04); b.style.width = p + "%"; }, 120); })();</script>
 <script src="spinner.js"></script>
-<script src="scriptpaste.js?v=1"></script>
 </div>
 <style>@keyframes spin{to{transform:rotate(360deg);}}
 /* ---------- Performance: smooth scrolling on long scripts ----------
@@ -2371,8 +2351,17 @@ body.ctxOpen #smartMenu, body.ctxOpen #charMenu, body.ctxOpen #sceneLocMenu, bod
                 <span class="label">Automatic (CONT'D)</span>
                 <span class="tick" aria-hidden="true">✓</span>
               </button>
+              <div class="sep"></div>
+              <button class="item itemToggle" id="mToggleDraft" role="menuitemcheckbox" aria-checked="false" type="button">
+                <span class="label">Show Draft Name &amp; Date</span>
+                <span class="tick" aria-hidden="true"></span>
+              </button>
+              <button class="item" id="mEditDraft" type="button">Edit Draft Name &amp; Date…</button>
             </div>
           </div>
+          <div class="sep"></div>
+          <div class="menuGroup" aria-hidden="true">Review</div>
+          <button class="item itemToggle" id="mRevisions" role="menuitemcheckbox" aria-checked="false" type="button"><span class="label">Revisions…</span><span class="tick" aria-hidden="true"></span></button>
         </div>
       </div>
 
@@ -2391,6 +2380,10 @@ body.ctxOpen #smartMenu, body.ctxOpen #charMenu, body.ctxOpen #sceneLocMenu, bod
           <button class="item itemToggle" id="mPhotocopy" role="menuitemcheckbox" aria-checked="false" type="button"><span class="label">Photocopy Look…</span><span class="tick" aria-hidden="true"></span></button>
           <div class="sep"></div>
           <div class="menuGroup" aria-hidden="true">Show in script</div>
+          <button class="item itemToggle" id="mToggleComments" role="menuitemcheckbox" aria-checked="true" type="button">
+            <span class="label">Show Comments</span>
+            <span class="tick" aria-hidden="true">✓</span>
+          </button>
           <button class="item itemToggle" id="mToggleTags" role="menuitemcheckbox" aria-checked="false" type="button" title="Colour every breakdown tag in the script, suggestions included (Ctrl/Cmd+Alt+T)">
             <span class="label">Show Breakdown Tags</span>
             <span class="tick" aria-hidden="true"></span>
@@ -2401,39 +2394,6 @@ body.ctxOpen #smartMenu, body.ctxOpen #charMenu, body.ctxOpen #sceneLocMenu, bod
           </button>
           <div class="sep"></div>
           <button class="item" id="mShortcuts" type="button">Keyboard Shortcuts</button>
-        </div>
-      </div>
-
-      <div class="menu">
-        <button class="menuBtn" id="reviewBtn" data-menu="review" aria-expanded="false" type="button">Review<span class="rvOffTag" id="rvOffTag" hidden>Off</span></button>
-        <div class="dropdown" id="menu-review" role="menu">
-          <button class="item itemToggle" id="mReviewMode" role="menuitemcheckbox" aria-checked="true" type="button">
-            <span class="label">Draft &amp; Review</span>
-            <span class="rvSwitch" aria-hidden="true"></span>
-          </button>
-          <div class="rvNote" id="rvNote"></div>
-          <div id="rvItems">
-            <div class="sep"></div>
-            <div class="menuGroup" aria-hidden="true">Draft</div>
-            <button class="item itemToggle" id="mToggleDraft" role="menuitemcheckbox" aria-checked="false" type="button">
-              <span class="label">Show Draft Name &amp; Date</span>
-              <span class="tick" aria-hidden="true"></span>
-            </button>
-            <button class="item" id="mEditDraft" type="button">Edit Draft Name &amp; Date…</button>
-            <button class="item" id="mReviewSaveDraft" type="button">Save draft (keep a PDF)…</button>
-            <button class="item" id="mReviewVersions" type="button">Version History…</button>
-            <div class="sep"></div>
-            <div class="menuGroup" aria-hidden="true">Changes</div>
-            <button class="item itemToggle" id="mRevisions" role="menuitemcheckbox" aria-checked="false" type="button"><span class="label">Revisions…</span><span class="tick" aria-hidden="true"></span></button>
-            <button class="item itemToggle" id="mNextChange" type="button"><span class="label">Next Change</span><span class="rvCount" aria-hidden="true"></span></button>
-            <div class="sep"></div>
-            <div class="menuGroup" aria-hidden="true">Comments</div>
-            <button class="item itemToggle" id="mToggleComments" role="menuitemcheckbox" aria-checked="true" type="button">
-              <span class="label">Show Comments</span>
-              <span class="tick" aria-hidden="true">✓</span>
-            </button>
-            <button class="item itemToggle" id="mNextComment" type="button"><span class="label">Next Comment</span><span class="rvCount" aria-hidden="true"></span></button>
-          </div>
         </div>
       </div>
 
@@ -3089,7 +3049,7 @@ document.addEventListener("keydown", (e) => {
 // File actions route to Project A's authoritative buttons (hidden)
 function click(id){ const el=document.getElementById(id); if(el) el.click(); }
 document.getElementById("mNew")?.addEventListener("click",()=>{ closeMenus(); click("newBtn"); });
-for(const id of ["mVersions", "mReviewVersions"]) document.getElementById(id)?.addEventListener("click",()=>{ closeMenus(); window.__scriptyOpenVersions && window.__scriptyOpenVersions(); });
+document.getElementById("mVersions")?.addEventListener("click",()=>{ closeMenus(); window.__scriptyOpenVersions && window.__scriptyOpenVersions(); });
 document.getElementById("mImportScript")?.addEventListener("click",()=>{ closeMenus(); window.__scriptyImportScript && window.__scriptyImportScript(); });
 document.getElementById("mExportFDX")?.addEventListener("click",()=>{ closeMenus(); window.__scriptyExportFDX && window.__scriptyExportFDX(); });
 document.getElementById("mExportFountain")?.addEventListener("click",()=>{ closeMenus(); window.__scriptyExportFountain && window.__scriptyExportFountain(); });
@@ -3100,7 +3060,7 @@ document.getElementById("mExportProdDocs")?.addEventListener("click",()=>{ close
 document.getElementById("mSave")?.addEventListener("click",()=>{ closeMenus(); click("saveBtn"); });
 document.getElementById("mPrint")?.addEventListener("click",()=>{ closeMenus(); click("printBtn"); });
 document.getElementById("mPDF")?.addEventListener("click",()=>{ closeMenus(); click("pdfBtn"); });
-for(const id of ["mSaveDraft", "mReviewSaveDraft"]) document.getElementById(id)?.addEventListener("click",()=>{ closeMenus(); window.__scriptySaveDraft && window.__scriptySaveDraft(); });
+document.getElementById("mSaveDraft")?.addEventListener("click",()=>{ closeMenus(); window.__scriptySaveDraft && window.__scriptySaveDraft(); });
 
   // Library / Cloud routing (index.html)
   document.getElementById("mLibrary")?.addEventListener("click",()=>{
@@ -3131,15 +3091,20 @@ for(const id of ["mSaveDraft", "mReviewSaveDraft"]) document.getElementById(id)?
     if(execCmd("paste")) return;
 
     try{
-      if(navigator.clipboard && window.__campPaste){
-        const got = { html: "", rtf: "", plain: "" };
-        if(navigator.clipboard.read) try{
-          for(const it of await navigator.clipboard.read()) for(const [k, t] of [["html", "text/html"], ["plain", "text/plain"]]) if(!got[k] && it.types.includes(t)) got[k] = await (await it.getType(t)).text();
-        }catch(_e){}
-        if(!got.html && !got.plain) got.plain = await navigator.clipboard.readText();
-        const ed = document.getElementById("scriptEditor"), at = document.activeElement;
-        if(at && at !== ed && !ed.contains(at) && at.isContentEditable){ execCmd("insertText", got.plain); return; }
-        window.__campPaste(got); return;
+      if(navigator.clipboard && navigator.clipboard.readText){
+        const t = await navigator.clipboard.readText();
+        // Try execCommand insertText
+        if(execCmd("insertText", t)) return;
+        // Fallback: manual range insertion
+        const sel = window.getSelection();
+        if(sel && sel.rangeCount){
+          const r = sel.getRangeAt(0);
+          r.deleteContents();
+          r.insertNode(document.createTextNode(t));
+          r.collapse(false);
+          sel.removeAllRanges(); sel.addRange(r);
+          return;
+        }
       }
       alert("Paste is blocked here. Use Ctrl+V / Cmd+V.");
     }catch(e){
@@ -3147,7 +3112,7 @@ for(const id of ["mSaveDraft", "mReviewSaveDraft"]) document.getElementById(id)?
     }
   });
 
-  document.getElementById("mSelectAll")?.addEventListener("click",()=>{ closeMenus(); focusEditor(); window.__campSelectAll ? window.__campSelectAll() : execCmd("selectAll"); });
+  document.getElementById("mSelectAll")?.addEventListener("click",()=>{ closeMenus(); focusEditor(); execCmd("selectAll"); });
 
   // Find / Replace
   document.getElementById("mFind")?.addEventListener("click",()=>{
@@ -4635,9 +4600,7 @@ function gatherDocument_(){
     for(const el of ed.querySelectorAll(".line.revMarked")){ el.classList.remove("revMarked"); delete el.dataset.rev; }
     const marks = (__REV.base || Object.keys(__REV.frozen).length) ? __revCompute() : new Map();
     __revLastCount = marks.size;
-    const next = document.getElementById("mNextChange");
-    if(next){ next.disabled = !marks.size; next.querySelector(".rvCount").textContent = marks.size || ""; }
-    if(!marks.size || __reviewOff){ layer.innerHTML = ""; return; }
+    if(!marks.size){ layer.innerHTML = ""; return; }
     for(const [p, col] of marks) for(const el of p.els){ el.classList.add("revMarked"); el.dataset.rev = col; }
     if(document.body.classList.contains("phoneView")){ layer.innerHTML = ""; return; }
     const s = window.__SCRIPTY_VIEW_SCALE || 1;
@@ -4983,34 +4946,6 @@ function gatherDocument_(){
   }
   window.__scriptyPhotocopy = { get: __getPhotocopy, set: __setPhotocopy, preview: (p) => { __PC_VIEW = __normPhotocopy(p); __pcApply(); }, presets: __PC_PRESETS, norm: __normPhotocopy };
 
-  // ----- Draft & Review switch (Review menu) -----
-  // Off hides the draft line, the change marks and the comments for this person, on this device, on screen and in
-  // PDFs. It is only a view: nothing in the script changes, and revision tracking carries on underneath.
-  const __REVIEW_KEY = "SCRIPTY_REVIEW_OFF_V1";
-  let __reviewOff = false; try{ __reviewOff = localStorage.getItem(__REVIEW_KEY) === "1"; }catch(_e){}
-  function __syncReviewMenu(){
-    const on = !__reviewOff;
-    document.body.classList.toggle("reviewOff", !on);
-    const byId = (id) => document.getElementById(id);
-    if(!byId("mReviewMode")) return;
-    byId("mReviewMode").setAttribute("aria-checked", on ? "true" : "false");
-    byId("rvOffTag").hidden = on;
-    byId("rvItems").hidden = !on;
-    byId("rvNote").textContent = on ? "Draft name, change marks and comments."
-      : "Hidden for you, on screen and in PDFs. Nothing is deleted, and changes are still tracked.";
-  }
-  function __setReviewOn(on){
-    __reviewOff = !on;
-    try{ localStorage.setItem(__REVIEW_KEY, on ? "0" : "1"); }catch(_e){}
-    __syncReviewMenu();
-    __setDraft(__getDraft(), { silent:true });
-    try{ buildPageBackgrounds(); }catch(_e){}
-    __revDraw();
-    try{ window.__scriptyComments.syncView(); }catch(_e){}
-  }
-  window.__scriptyReview = { isOn: () => !__reviewOff, set: __setReviewOn };
-  __syncReviewMenu();
-
   // ----- Draft name & date -----
   let __DRAFT = { on:false, name:"", date:"" };
   function __getDraft(){ return { on: !!__DRAFT.on, name: String(__DRAFT.name || ""), date: String(__DRAFT.date || "") }; }
@@ -5026,7 +4961,7 @@ function gatherDocument_(){
     if(tp){
       const lines = [__DRAFT.name.trim(), __DRAFT.date.trim()].filter(Boolean);
       tp.textContent = lines.join("\n");
-      tp.hidden = __reviewOff || !(__DRAFT.on && lines.length);
+      tp.hidden = !(__DRAFT.on && lines.length);
     }
     const mi = document.getElementById("mToggleDraft");
     if(mi){
@@ -6402,7 +6337,7 @@ function snapshot(reason="edit"){
         pageNumHTML = `<div class="pageNumber">${i+1}.</div>`;
       }
 
-      const dl = __reviewOff ? "" : __draftLabel();
+      const dl = __draftLabel();
       const draftHTML = dl ? `<div class="pageDraft">${dl.replace(/[&<>]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c]))}</div>` : "";
       const wmHTML = (__WM.on && __WM.screen) ? __wmLayerHTML() : "";
       p.innerHTML = `<div class="pageHeaderBand"></div>${wmHTML}${draftHTML}${pageNumHTML}`;
@@ -8195,15 +8130,9 @@ function _forceSelectAllInScript(){
   const ed = document.getElementById("scriptEditor");
   if(!ed) return;
   try{ ed.focus({preventScroll:true}); }catch(_e){}
-  // First line to last line. (The browser's own Select All starts on the page spacers, which can't be
-  // selected, and in Chrome that leaves nothing selected at all.)
-  const lines = ed.querySelectorAll(".line"), sel = window.getSelection();
-  if(!lines.length || !sel) return;
-  const a = resolveVisualIndexInElement(lines[0], 0), last = lines[lines.length - 1];
-  const end = resolveVisualIndexInElement(last, __txtLen(last));
-  try{ sel.setBaseAndExtent(a.node, a.offset, end.node, end.offset); }catch(_e){}
+  // Use native selectAll inside the contenteditable.
+  try{ document.execCommand && document.execCommand("selectAll"); }catch(_e){}
 }
-window.__campSelectAll = _forceSelectAllInScript;   // Edit > Select all
 
 
   document.addEventListener("keydown", (e) => {
@@ -8253,7 +8182,8 @@ if(!e.altKey && (__k === "z" || (__k === "y" && !e.shiftKey))){
   if(!inScriptContext && !(ae === document.body || isFormControl)) return;
   e.preventDefault(); redo ? doRedo() : doUndo(); return;
 }
-// Select All targets the script, like Final Draft
+// Select All: prefer browser default, but ensure it targets the script like Final Draft.
+// We DO NOT preventDefault here (native select-all is the most reliable); we only repair it if it didn't take.
 if(!e.shiftKey && !e.altKey){
   const isA =
     String(e.key||"").toLowerCase()==="a" ||
@@ -8275,7 +8205,14 @@ if(!e.shiftKey && !e.altKey){
         _selectionTouchesScript();
 
       if(inScriptContext && !inForm){
-        e.preventDefault(); _forceSelectAllInScript();
+        // Give the browser its native behavior first, then repair selection on next tick if needed.
+        setTimeout(() => {
+          try{
+            const sel = window.getSelection();
+            const ok = sel && sel.rangeCount && !sel.isCollapsed && _selectionTouchesScript();
+            if(!ok) _forceSelectAllInScript();
+          }catch(_e){}
+        }, 0);
       }
     }
   }
@@ -8748,161 +8685,846 @@ function schedulePaginate(){
     try{ if(window.__charMenuUpdate) window.__charMenuUpdate(); }catch(_e){}
   });
 
-// ---------- Paste: scriptpaste.js reads the clipboard, this puts the lines in the script ----------
-function __pasteDocId(){ try{ return String((DOC && DOC.meta && (DOC.meta.fileId || DOC.meta.pid)) || ""); }catch(_e){ return ""; } }
-// A paragraph shown in two parts across a page break is one paragraph: rejoin it before changing it
-function __wholeParagraph(line, index){
-  let head = line, at = index;
-  while(head.dataset.cont === "1"){ const p = previousLine(head); if(!p || p.dataset.type !== head.dataset.type) break; at += getLineTextLength(p); head = p; }
-  let runs = lineRunsFromDOM(head), n = nextLine(head), joined = false;
-  while(n && n.dataset.cont === "1" && n.dataset.type === head.dataset.type){ const after = nextLine(n); runs = mergeRuns(runs, lineRunsFromDOM(n)); n.remove(); n = after; joined = true; }
-  delete head.dataset.cont;
-  if(joined){ head.innerHTML = ""; head.appendChild(renderRuns(runs)); placeCaretAtLineIndex(head.dataset.id, at); }
-  return { line: head, index: at };
+function normalizePastedText(text){
+  let t = (text || "").replace(/\r/g, "");
+  // Normalize common invisible/spacing characters
+  t = t.replace(/\u00A0/g, " ");            // NBSP -> space
+  t = t.replace(/[\u200B\u200C\u200D\uFEFF]/g, ""); // zero-width chars
+  // Normalize smart quotes and apostrophes
+  t = t.replace(/[\u2018\u2019\u201A\u2032]/g, "'");
+  t = t.replace(/[\u201C\u201D\u201E\u2033]/g, '"');
+  // Normalize dashes
+  t = t.replace(/[\u2013\u2014]/g, "-");
+  // Normalize line endings and trim trailing spaces per line (keeps leading spaces if user wants them)
+  t = t.split("\n").map(line => line.replace(/[ \t]+$/g, "")).join("\n");
+  return t;
 }
-function pasteFromClipboard(got){
-  const editor = $("#scriptEditor"), sel = window.getSelection();
-  if(!editor || !sel || !(got.html || got.rtf || got.plain) || !window.CampPaste) return;
-  const hadSel = sel.rangeCount && !sel.isCollapsed, many = hadSel && _getSelectedLines().length > 1;
-  scheduleSnapshot("paste");
-  if(hadSel) deleteSelectionWordlike();
-  let line = getActiveLine();
-  if(!line){
-    ensureAtLeastOneLine();
-    line = editor.querySelector(".line");
-    placeCaretAtLineIndex(line.dataset.id, 0);
-  }
-  const r = window.getSelection().rangeCount ? window.getSelection().getRangeAt(0) : null;
-  const loc = r ? locateScriptIndex(r.startContainer, r.startOffset) : null;
-  const known = (w) => !!(window.CampSpell && window.CampSpell.known && window.CampSpell.known(w));
 
-  // Inside a dual dialogue box: words only, the box keeps its shape
-  if((line.dataset.type || "") === "dual"){
-    const part = (loc && loc.part) || "L_DLG", host = _dualHostForPart(line, part);
-    const add = window.CampPaste.read(got, "character", known).lines.filter(l => l.type !== "dual" && runsTextLength(l.runs)).reduce((a, l) => a.length ? mergeRuns(mergeRuns(a, [{ t:" ",b:false,i:false,u:false,s:false,c:false }]), l.runs) : l.runs, []);
-    if(!add.length || !host) return;
-    const at = loc ? loc.index : getLineTextLength(line), [left, right] = splitRuns(lineRunsFromDOM(host), at);
-    host.innerHTML = ""; host.appendChild(renderRuns(mergeRuns(mergeRuns(left, __pasteNotes(add)), right)));
-    placeCaretAtLineIndex(line.dataset.id, at + runsTextLength(add), part);
-    normalizeEditorStructure(); paginateWhenReady_();
-    return;
-  }
 
-  const spot = __wholeParagraph(line, loc ? loc.index : getLineTextLength(line));
-  line = spot.line;
-  let [left, right] = splitRuns(lineRunsFromDOM(line), spot.index);
-  let hasL = runsTextLength(left) > 0, hasR = runsTextLength(right) > 0;
-  if(!hasL && !hasR && many) line.dataset.type = "action";
-  const type0 = line.dataset.type || "action", empty = !hasL && !hasR;
-  const res = window.CampPaste.read(got, empty && (type0 === "dialogue" || type0 === "parenthetical") ? "character" : "", known);
-  const lines = res.lines;
-  if(!lines.length) return;
-  const text = (l) => (l.runs || []).map(x => x.t || "").join("");
-  const show = (el, runs) => { el.innerHTML = ""; el.appendChild(renderRuns(runs)); };
+// ---------- Rich Paste (keep structure + inline formatting) ----------
+function cssPxToNumber(v){
+  if(!v) return 0;
+  const m = String(v).match(/(-?\d+(\.\d+)?)/);
+  return m ? parseFloat(m[1]) : 0;
+}
 
-  // One line, or part of one: it goes in where the caret is
-  if(lines.length === 1 && lines[0].type !== "dual"){
-    const l = lines[0], runs = __pasteNotes(empty || res.exact || !res.raw ? l.runs : res.raw);
-    if(empty){
-      const part = res.exact && (res.startPart || res.endPart);
-      if(!part && (res.exact || l.type === "scene" || type0 === "action")) line.dataset.type = l.type;
+function fmtFromAncestors(el){
+  const fmt = { b:false,i:false,u:false,s:false,c:false };
+  let n = el;
+  while(n && n.nodeType===1){
+    const tag = n.tagName;
+    if(tag==="B" || tag==="STRONG") fmt.b = true;
+    if(tag==="I" || tag==="EM") fmt.i = true;
+    if(tag==="U") fmt.u = true;
+    if(tag==="S" || tag==="STRIKE") fmt.s = true;
+
+    const st = n.getAttribute && n.getAttribute("style");
+    if(st){
+      const low = st.toLowerCase();
+      if(low.includes("font-weight") && low.match(/font-weight\s*:\s*(bold|[6-9]\d\d)/)) fmt.b = true;
+      if(low.includes("font-style") && low.match(/font-style\s*:\s*italic/)) fmt.i = true;
+      if(low.includes("text-decoration") && low.match(/underline/)) fmt.u = true;
+      if(low.includes("text-decoration") && low.match(/line-through/)) fmt.s = true;
+      if(low.includes("text-transform") && low.match(/uppercase/)) fmt.c = true;
     }
-    show(line, mergeRuns(mergeRuns(left, runs), right));
-    placeCaretAtLineIndex(line.dataset.id, spot.index + runsTextLength(runs));
-    if(empty) try{ _applyBoundarySpacing(line); }catch(_e){}
-    normalizeEditorStructure(); paginateWhenReady_();
-    return;
+    if(n.dataset && n.dataset.caps==="1") fmt.c = true;
+    n = n.parentElement;
   }
-
-  // Whole paragraphs. Existing text beside the caret keeps its own line (and its own element),
-  // unless the copy started or stopped in the middle of a sentence.
-  const partOf = (l) => /^[\p{Ll},.;:!?)\]]/u.test(text(l));
-  const first = lines[0], last = lines[lines.length - 1];
-  const joinL = hasL && first.type !== "dual" && (res.exact ? res.startPart : partOf(first));
-  const joinR = hasR && last.type !== "dual" && (res.exact ? res.endPart : /^[\p{Ll},.;:!?)\]]/u.test(lineTextFromRuns(right).trimStart()) && !/[.!?…"”:]$/.test(text(last)));
-  const model = (l) => l.type === "dual" ? makeLineFromModel({ type:"dual", dual:l.dual }) : makeLine(l.type, __pasteNotes(l.runs));
-  const put = [], add = (el, after) => { after ? after.after(el) : line.before(el); put.push(el); return el; };
-  let at = null, rest = null, i = 0;
-  if(hasL){
-    if(hasR && !joinR){ rest = makeLine(type0, right); line.after(rest); }
-    if(joinL){ show(line, mergeRuns(left, __pasteNotes(first.runs))); i = 1; } else show(line, left);
-    at = line; put.push(line);
-  }else if(!hasR && first.type !== "dual"){
-    line.dataset.type = first.type; show(line, __pasteNotes(first.runs)); at = line; put.push(line); i = 1;
-  }else if(hasR) rest = line;   // the line below the paste is the same line as before, so its scene keeps its shots
-  for(; i < lines.length; i++) at = add(model(lines[i]), at);
-  if(empty && first.type === "dual") line.remove();
-  const endEl = at, endLen = last.type === "dual" ? 0 : getLineTextLength(endEl);
-  if(joinR){
-    show(endEl, mergeRuns(lineRunsFromDOM(endEl), right));
-    if(rest === line) line.remove();
-    rest = null;
-  }
-  // The blank lines Camp keeps around headings and names. A copy from Camp brings its own, so only its edges are checked.
-  const isBlank = (el) => !el || (el.dataset.type !== "dual" && getLineTextLength(el) === 0);
-  const speech = (el) => el.dataset.type === "dialogue" || el.dataset.type === "parenthetical";
-  if(hasL && !joinL){ const a = nextLine(line); if(a && !isBlank(a) && !isBlank(line) && !(speech(a) && (speech(line) || type0 === "character"))) ensureBlankLineAfter(line); }
-  if(rest && !isBlank(endEl) && !isBlank(rest) && !(speech(rest) && (speech(endEl) || endEl.dataset.type === "character"))) ensureBlankLineAfter(endEl);
-  if(res.exact){
-    const top = put[0], over = previousLine(top);
-    if((top.dataset.type === "scene" || top.dataset.type === "character") && over && over.dataset.type !== "scene" && !isBlank(over)) ensureBlankLineBefore(top);
-    const under = nextLine(endEl);
-    if(endEl.dataset.type === "scene" && under && under.dataset.type !== "scene" && !isBlank(under)) ensureBlankLineAfter(endEl);
-  }else for(const el of put) try{ _applyBoundarySpacing(el); }catch(_e){}
-  const next = nextLine(endEl);
-  if(next && !isBlank(next)) try{ _applyBoundarySpacing(next); }catch(_e){}
-  placeCaretAtLineIndex(endEl.dataset.id, endLen);
-  normalizeEditorStructure();
-  paginateWhenReady_();
+  return fmt;
 }
-// A comment moves with its words when they are cut and pasted; a second copy, or another script, doesn't get it
-function __pasteNotes(runs){
-  return _ensureRuns(runs).map(r => { if(r.n && (!__COMMENTS[r.n] || document.querySelector(`#scriptEditor .cmt[data-note="${CSS.escape(r.n)}"]`))) delete r.n; return r; });
-}
-$("#scriptEditor").addEventListener("paste", (e) => {
-  e.preventDefault();
-  const cd = e.clipboardData || window.clipboardData;
-  const get = (t) => { try{ return cd ? cd.getData(t) : ""; }catch(_e){ return ""; } };
-  pasteFromClipboard({ html: get("text/html"), rtf: get("text/rtf"), plain: get("text/plain") });
-});
-window.__campPaste = pasteFromClipboard;   // Edit > Paste
 
-// Copy: the selected lines as they are, with their elements, so another Camp script (or Word) gets them unchanged
-function __copySelection(e){
-  const editor = $("#scriptEditor"), sel = window.getSelection();
-  if(!editor || !sel || !sel.rangeCount || !e.clipboardData || !window.CampPaste) return false;
-  const r = sel.getRangeAt(0);
-  if(r.collapsed || !editor.contains(r.commonAncestorContainer)) return false;
-  if(_dualFieldForNode(r.startContainer) && _dualFieldForNode(r.startContainer) === _dualFieldForNode(r.endContainer)) return false;   // words inside one box
-  const lines = []; let startPart = false, endPart = false;
-  for(const el of _getSelectedLines()){
-    const len = getLineTextLength(el), all = document.createRange(); all.selectNodeContents(el);
-    let a = 0, b = len;
-    if(el.dataset.type !== "dual"){
-      if(r.compareBoundaryPoints(Range.START_TO_START, all) > 0 && el.contains(r.startContainer)) a = locateScriptIndex(r.startContainer, r.startOffset).index;
-      if(r.compareBoundaryPoints(Range.END_TO_END, all) < 0 && el.contains(r.endContainer)) b = locateScriptIndex(r.endContainer, r.endOffset).index;
-      if(len && a >= b) continue;   // only touched at its edge
+function collectRunsFromHTMLBlock(blockEl){
+  // Returns runs with '\n' included where <br> appears, so caller can split into multiple lines.
+  const runs = [];
+  const push = (t, fmt) => {
+    if(t === "") return;
+    const last = runs[runs.length-1];
+    const r = { t, b:!!fmt.b, i:!!fmt.i, u:!!fmt.u, s:!!fmt.s, c:!!fmt.c };
+    if(last && last.b===r.b && last.i===r.i && last.u===r.u && last.s===r.s && last.c===r.c){
+      last.t += r.t;
+    } else runs.push(r);
+  };
+
+  function walk(node){
+    if(node.nodeType === 3){
+      const text = node.nodeValue || "";
+      if(text) push(text, fmtFromAncestors(node.parentElement));
+      return;
     }
-    if(el.dataset.type === "dual"){ lines.push({ type: "dual", dual: dualDataFromDOM(el), runs: [] }); endPart = false; continue; }
-    const cont = el.dataset.cont === "1", runs = splitRuns(splitRuns(lineRunsFromDOM(el), a)[1], b - a)[0], last = lines[lines.length - 1];
-    const more = nextLine(el);
-    if(!lines.length) startPart = a > 0 || cont;
-    endPart = b < len || !!(more && more.dataset.cont === "1" && more.dataset.type === el.dataset.type);
-    if(cont && last && last.type === el.dataset.type) last.runs = mergeRuns(last.runs, runs);
-    else lines.push({ type: el.dataset.type || "action", runs });
+    if(node.nodeType !== 1) return;
+    const el = node;
+    if(el.tagName === "BR"){
+      push("\n", {b:false,i:false,u:false,s:false,c:false});
+      return;
+    }
+    // Treat <p>/<div> nested blocks as inline within this block (we already split blocks outside).
+    for(const child of Array.from(el.childNodes)) walk(child);
+    // Some editors use <span style="white-space:pre"> etc. We rely on text nodes.
   }
-  if(!lines.length) return false;
-  const c = window.CampPaste.toClipboard({ lines, startPart, endPart, doc: __pasteDocId() });
-  e.clipboardData.setData("text/html", c.html);
-  e.clipboardData.setData("text/plain", c.text);
+  walk(blockEl);
+
+  if(runs.length===0) runs.push({t:"",b:false,i:false,u:false,s:false,c:false});
+  return runs;
+}
+
+function splitRunsOnNewlines(runs){
+  const lines = [];
+  let cur = [];
+  const flush = () => {
+    if(cur.length===0) cur = [{t:"",b:false,i:false,u:false,s:false,c:false}];
+    // Remove any literal \n from runs
+    cur = cur.map(r => ({...r, t:(r.t||"").replace(/\n/g,"")}));
+    lines.push(cur);
+    cur = [];
+  };
+
+  for(const r of runs){
+    const t = r.t || "";
+    if(!t.includes("\n")){
+      cur.push({...r});
+      continue;
+    }
+    const parts = t.split("\n");
+    for(let i=0;i<parts.length;i++){
+      const part = parts[i];
+      if(part){
+        cur.push({...r, t: part});
+      }
+      if(i !== parts.length-1){
+        flush();
+      }
+    }
+  }
+  flush();
+  return lines;
+}
+
+function classifyByHeuristics(text, prevType){
+  const t = (text||"").replace(/\s+$/,"");
+  const s = t.trim();
+  if(s === "") return "action";
+  if(lineLooksLikeSceneHeading(s)) return "scene";
+  if(looksLikeTransition(s)) return "transition";
+  if(/^\(.+\)$/.test(s)) return "parenthetical";
+  // PDF/clipboard plain text often loses the blank-line cue before character.
+  // Use a looser character detector as a fallback.
+  if(looksLikeCharacter(s, null) || looksLikeCharacterLoose(s)) return "character";
+  // Dialogue inference
+  if(prevType==="character" || prevType==="parenthetical" || prevType==="dialogue"){
+    // Do NOT keep consuming action lines as dialogue when PDF paste has no blank line.
+    // Break out of dialogue mode when the next line looks like third-person narration.
+    if(looksLikeNarrationAction(s)) return "action";
+    return "dialogue";
+  }
+  return "action";
+}
+
+function looksLikeCharacterLoose(s){
+  const t = (s||"").trim();
+  if(!t) return false;
+  if(lineLooksLikeSceneHeading(t)) return false;
+  if(looksLikeTransition(t)) return false;
+  if(/^\(.+\)$/.test(t)) return false;
+  // Keep it conservative.
+  if(t.length > 35) return false;
+  // Allow a single parenthetical suffix like (V.O.)/(O.S.)/(CONT'D)
+  // IMPORTANT: do the punctuation check *after* removing the suffix,
+  // because (V.O.) contains periods that would otherwise incorrectly disqualify the line.
+  const base = t.replace(/\s*\((V\.O\.|O\.S\.|CONT'D|CONT\.?D)\)\s*$/i, "").trim();
+  if(!base) return false;
+  // Now disqualify punctuation in the *name* part only.
+  if(/[\.:,;!?]/.test(base)) return false;
+  // Mostly uppercase letters, allow spaces and apostrophes.
+  if(!isMostlyUpper(base)) return false;
+  // Word count limit
+  const wc = base.split(/\s+/).filter(Boolean).length;
+  if(wc > 4) return false;
   return true;
 }
 
-// Keep focus stable too (some browsers briefly blur contenteditable after Cmd/Ctrl+C when
-// the range is anchored on the editor root).
-$("#scriptEditor").addEventListener("copy", (e) => {
+// Rich-paste helper: Character cues are usually short, mostly-uppercase lines.
+// This is intentionally conservative to avoid misclassifying ALL CAPS action.
+function lineLooksLikeCharacterName(t){
+  return looksLikeCharacterLoose(t);
+}
+
+
+function looksLikeNarrationAction(s){
+  const t = (s||"").trim();
+  if(!t) return false;
+
+  // Strong cue: starts with third-person / scene-description determiners.
+  // Common screenplay action openings that should NOT be treated as dialogue.
+  if(/^(Her|His|Their|She|He|They|The|A|An|It|Outside|Inside|In\b|On\b|At\b|With\b)\b/.test(t)) return true;
+
+  // Score-based cue: dialogue leans 1st/2nd person; action leans 3rd person.
+  const lower = t.toLowerCase();
+  const dialogueHits = (lower.match(/\b(i|i'm|ive|i've|id|i'd|me|my|mine|we|we're|weve|we've|our|ours|you|you're|youre|you've|youve|your|yours)\b/g) || []).length;
+  const actionHits   = (lower.match(/\b(he|she|they|their|them|his|her|hers|him|its|it’s|it)\b/g) || []).length;
+
+  // If it's clearly 3rd-person narration (and not clearly dialogue), treat as action.
+  if(actionHits >= 2 && actionHits >= dialogueHits + 1) return true;
+
+  // Another cue: action often has descriptive clauses and commas.
+  if(actionHits >= 1 && /[,;]/.test(t) && dialogueHits === 0) return true;
+
+  return false;
+}
+
+
+
+
+function lineLooksLikeSceneHeading(t){
+  const s = (t||"").trim();
+  // allow optional leading numbering like "1 " from certain PDF pastes
+  const s2 = s.replace(/^\d+\s+/, "");
+  return looksLikeSceneHeading(s2);
+}
+
+function runsLineStartsWithBoldSlug(runsLine){
+  if(!runsLine || !runsLine.length) return false;
+  // Find first non-space char and see if it's in a bold run
+  let idx = 0;
+  for(const r of runsLine){
+    const t = (r.t || "");
+    let j = 0;
+    while(j < t.length && /\s/.test(t[j])) j++;
+    if(j < t.length){
+      // first visible char is in this run
+      if(!r.b) return false;
+      const full = runsLine.map(x=>x.t||"").join("");
+      return lineLooksLikeSceneHeading(full);
+    }
+    idx += t.length;
+  }
+  return false;
+}
+
+function ensureBlankAfterScene(lines){
+  const out = [];
+  for(let i=0;i<lines.length;i++){
+    const ln = lines[i];
+    out.push(ln);
+    if(ln.type === "scene"){
+      const next = lines[i+1];
+      if(next){
+        const nextBlank = (next.runs||[]).every(r => (r.t||"").trim()==="");
+        if(!nextBlank){
+          out.push({ type:"action", runs:[{t:"",b:false,i:false,u:false,s:false,c:false}] });
+        }
+      }
+    }
+  }
+  // Coalesce multiple blanks
+  const cleaned = [];
+  for(const ln of out){
+    const isBlank = (ln.runs||[]).every(r => (r.t||"").trim()==="");
+    if(isBlank && cleaned.length){
+      const prevBlank = (cleaned[cleaned.length-1].runs||[]).every(r => (r.t||"").trim()==="");
+      if(prevBlank) continue;
+    }
+    cleaned.push(ln);
+  }
+  return cleaned;
+}
+
+function ensureBlankAfterDialogueBlock(lines){
+  // Insert a single blank line after a dialogue block (dialogue + optional parentheticals)
+  // when the next non-blank line is a different block type.
+  const out = [];
+  const isBlank = (ln) => (ln.runs||[]).every(r => (r.t||"").trim()==="");
+  const isDialogueFamily = (t) => (t === "dialogue" || t === "parenthetical");
+
+  for(let i=0;i<lines.length;i++){
+    const ln = lines[i];
+    out.push(ln);
+
+    if(!isDialogueFamily(ln.type)) continue;
+
+    // Find the next line (immediate) and decide if we're ending a dialogue block.
+    const next = lines[i+1];
+    if(!next) continue;
+    if(isBlank(next)) continue; // already has gap
+
+    // If next is still dialogue/parenthetical, we're in the same block.
+    if(isDialogueFamily(next.type)) continue;
+
+    // If current line is dialogue-family and the next is a new block, insert one blank.
+    out.push({ type:"action", runs:[{t:"",b:false,i:false,u:false,s:false,c:false}] });
+  }
+
+  // Coalesce multiple blanks
+  const cleaned = [];
+  for(const ln of out){
+    const blank = isBlank(ln);
+    if(blank && cleaned.length){
+      const prevBlank = isBlank(cleaned[cleaned.length-1]);
+      if(prevBlank) continue;
+    }
+    cleaned.push(ln);
+  }
+  return cleaned;
+}
+
+
+function detectTypeFromHTMLBlock(blockEl, text, prevType){
+  const cls = (blockEl.getAttribute("class") || "").toLowerCase();
+  const style = (blockEl.getAttribute("style") || "").toLowerCase();
+
+  const has = (re) => re.test(cls) || re.test(style);
+
+  if(has(/scene|slug|heading/)) return "scene";
+  if(has(/character/)) return "character";
+  if(has(/dialogue/)) return "dialogue";
+  if(has(/paren/)) return "parenthetical";
+  if(has(/transition/)) return "transition";
+  if(has(/action/)) return "action";
+
+  // Indent heuristic via inline styles (common in HTML exports)
+  const ml = cssPxToNumber((style.match(/margin-left\s*:\s*([^;]+)/)||[])[1]);
+  const ti = cssPxToNumber((style.match(/text-indent\s*:\s*([^;]+)/)||[])[1]);
+  const pl = cssPxToNumber((style.match(/padding-left\s*:\s*([^;]+)/)||[])[1]);
+  const indent = Math.max(ml, pl) + Math.max(0, ti);
+
+  // Rough thresholds (px) – tuned for typical 96dpi exports
+  // Character ~ 3.0-3.7in from left -> >= 230px common
+  if(indent >= 210 && isMostlyUpper((text||"").trim())) return "character";
+  // Dialogue often around 2.0-2.5in -> 140-190px
+  if(indent >= 130 && indent < 210){
+    const s = (text||"").trim();
+    if(/^\(.+\)$/.test(s)) return "parenthetical";
+    if(prevType==="character" || prevType==="parenthetical") return "dialogue";
+    // If it looks like character, still treat as character
+    if(isMostlyUpper(s) && s.length<=35 && !/[:\.\,\;\?\!]/.test(s)) return "character";
+    return "dialogue";
+  }
+
+  return classifyByHeuristics(text, prevType);
+}
+
+function parseClipboardHTMLToLines(htmlText){
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(htmlText, "text/html");
+  const body = doc.body;
+
+  // Prefer paragraphs/divs; fall back to body child nodes
+  const blocks = Array.from(body.querySelectorAll("p, div, li")).filter(el => {
+    // Skip any wrapper that itself holds nested paragraph/div/li blocks — those children
+    // are already picked up as their own blocks. Without this, a wrapper div (very common
+    // in Google Docs/Word/web-page paste HTML, e.g. a top-level "<div id=docs-internal-...>"
+    // around the whole document) gets treated as ONE giant block, and every paragraph inside
+    // it gets glommed into a single run with no paragraph breaks (only <br> splits lines) —
+    // that's what caused whole scenes to clump into one blob, out of order, ahead of the
+    // correctly-split copy of the same text below it.
+    if(el.querySelector("p, div, li")) return false;
+    return true;
+  });
+  const useBlocks = blocks.length ? blocks : Array.from(body.childNodes).filter(n => n.nodeType===1);
+
+  const out = [];
+  let prevType = "action";
+
+  for(const block of useBlocks){
+    const rawText = (block.innerText || block.textContent || "").replace(/\r/g,"");
+    // Keep intentional blank lines: if a block is empty, we insert a blank action line.
+    if(rawText.trim()===""){
+      out.push({ type:"action", runs:[{t:"",b:false,i:false,u:false,s:false,c:false}] });
+      prevType = "action";
+      continue;
+    }
+
+    const runs = collectRunsFromHTMLBlock(block);
+    const runLines = splitRunsOnNewlines(runs);
+
+    for(const rl of runLines){
+      const text = rl.map(r=>r.t||"").join("");
+      let type = detectTypeFromHTMLBlock(block, text, prevType);
+      // If the line starts with a bolded INT/EXT slug (common in PDF/FD pastes), force SCENE.
+      if(runsLineStartsWithBoldSlug(rl)) type = "scene";
+
+      // Character + dialogue recognition for rich pastes:
+      // - A mostly-uppercase short line like "MOTHER (V.O.)" should be CHARACTER.
+      // - Lines immediately following a CHARACTER/PARENTHETICAL should be DIALOGUE until a blank/new block.
+      const tTrim = (text||"").trim();
+      if(type !== "scene" && type !== "transition" && type !== "parenthetical"){
+        if(lineLooksLikeCharacterName(tTrim)) type = "character";
+      }
+      if((prevType === "character" || prevType === "parenthetical") && type === "action" && tTrim){
+        // The line under a character cue is always their dialogue (Final Draft never puts action there)
+        if(!lineLooksLikeSceneHeading(tTrim) && !looksLikeTransition(tTrim) && !lineLooksLikeCharacterName(tTrim)) type = "dialogue";
+      }
+
+      out.push({ type, runs: rl });
+      prevType = type;
+    }
+  }
+
+  // Coalesce consecutive blanks to a single blank line (Word/FD-ish)
+  const cleaned = [];
+  for(const ln of out){
+    const isBlank = ln.runs.every(r => (r.t||"").trim()==="");
+    if(isBlank && cleaned.length){
+      const prevBlank = cleaned[cleaned.length-1].runs.every(r => (r.t||"").trim()==="");
+      if(prevBlank) continue;
+    }
+    cleaned.push(ln);
+  }
+  const post = looksHardWrappedLines(cleaned) ? reflowWrappedPlainPaste(cleaned) : cleaned;
+  return ensureBlankAfterDialogueBlock(ensureBlankAfterScene(post));
+}
+
+
+function expandFlatScreenplayText(t){
+  // Some external sources (certain PDF viewers, some web apps) put the entire page on the clipboard
+  // as one giant paragraph with minimal/newline loss. Try to reconstruct likely screenplay breaks.
+  const raw = (t || "");
+  const nlCount = (raw.match(/\n/g) || []).length;
+  if(nlCount >= 3) return raw;
+
+  const longEnough = raw.length >= 140;
+  const hasSlug = /\b(?:INT\.|EXT\.|INT\/EXT\.|I\/E\.|EST\.)\b/i.test(raw);
+  const hasTo = /\b[A-Z ]{3,40}TO:\b/.test(raw) || /\b(?:CUT TO:|DISSOLVE TO:|SMASH CUT TO:|MATCH CUT TO:|FADE OUT\.|FADE TO BLACK\.)\b/.test(raw);
+  if(!longEnough || (!hasSlug && !hasTo)) return raw;
+
+  let s = raw;
+
+  // Normalize weird spacing that can hide boundaries.
+  s = s.replace(/\s{3,}/g, "  ");
+
+  // Insert breaks before sluglines.
+  s = s.replace(/(\s)(?=(?:INT\.|EXT\.|INT\/EXT\.|I\/E\.|EST\.)\s)/gi, "\n");
+
+  // Insert breaks before common transitions / any ALLCAPS phrase ending with TO:
+  s = s.replace(/(\s)(?=(?:CUT TO:|DISSOLVE TO:|SMASH CUT TO:|MATCH CUT TO:|WIPE TO:|FADE OUT\.|FADE TO BLACK\.)\b)/g, "\n");
+  s = s.replace(/(\s)(?=[A-Z][A-Z \.\-]{2,40}TO:\b)/g, "\n");
+
+  // Insert breaks before parentheticals when they look like their own beat.
+  s = s.replace(/(\s)(?=\([^\)\n]{2,60}\)\s)/g, "\n");
+
+  // Light character cue detection: break before short ALL CAPS tokens followed by two spaces or a quote/dash.
+  // This is intentionally conservative to avoid chopping ACTION lines.
+  s = s.replace(/(\s)(?=[A-Z][A-Z0-9 \.\'\-\(\)]{1,28}(?:\s{2,}|\s*[\u2014\-]))/g, "\n");
+
+  // Clean up: collapse multiple newlines and trim.
+  s = s.replace(/\n{3,}/g, "\n\n");
+  return s.trim();
+}
+
+
+function looksHardWrappedLines(lines){
+  // Heuristic: detect PDF-style hard-wrapped paragraphs (newline at every visual wrap).
+  // We only attempt this when there are no intentional blank lines.
+  if(!lines || lines.length < 3) return false;
+  const blankCount = lines.filter(ln => (ln.runs||[]).every(r => (r.t||"").trim()==="")).length;
+  if(blankCount > 0) return false;
+
+  // Ignore if there are many explicit screenplay blocks (scene/transition/character) in the chunk.
+  const nonBody = lines.filter(ln => ["scene","transition","character","parenthetical"].includes(ln.type)).length;
+  if(nonBody >= Math.max(2, Math.floor(lines.length/3))) return false;
+
+  const texts = lines.map(ln => (ln.runs||[]).map(r=>r.t||"").join("").trim()).filter(Boolean);
+  if(texts.length < 3) return false;
+
+  const avgLen = texts.reduce((a,s)=>a+s.length,0)/texts.length;
+  const shortProp = texts.filter(s => s.length > 0 && s.length < 75).length / texts.length;
+
+  const noTerminalProp = texts.filter(s => !/[\.!\?:…"\)]\s*$/.test(s)).length / texts.length;
+  const nextStartsLowerProp = texts.slice(1).filter(s => /^[a-z(]/.test(s)).length / Math.max(1, texts.length-1);
+
+  // Typical hard-wrap: many short lines, most lines don't end with terminal punctuation,
+  // and many subsequent lines start lowercase/paren.
+  if(shortProp >= 0.55 && (noTerminalProp >= 0.55 || nextStartsLowerProp >= 0.45) && avgLen < 90) return true;
+
+  return false;
+}
+
+function parsePlainScreenplayTextToLines(text){
+  // Screenplay-aware plain-text paste. Handles three common clipboard shapes:
+  //  1) Final Draft / Fountain style: one element per line, blank lines between elements
+  //  2) PDF copies WITH indentation (character, dialogue, parenthetical columns kept as spaces)
+  //  3) PDF copies WITHOUT indentation or blank lines (every visual line hard-wrapped)
+  // Wrapped lines are rejoined into paragraphs, and the line after a CHARACTER cue is always dialogue.
+  let t = normalizePastedText(text||"");
+  t = expandFlatScreenplayText(t);
+  const R = (s) => [{t:s,b:false,i:false,u:false,s:false,c:false}];
+  const isParen = (s) => /^\(/.test(s);
+  const nameOf = (s) => s.replace(/\s*\([^)]*\)\s*$/g, "").replace(/\s*\([^)]*\)\s*$/g, "").trim();
+  const looksName = (s) => {
+    const b = nameOf(s);
+    if(!b || b.length > 35 || /[.:,;!?]/.test(b.replace(/\bMR?S?\.|\bDR\./g, ""))) return false;
+    if(b.split(/\s+/).length > 4) return false;
+    return isMostlyUpper(b);
+  };
+
+  // ---- 1) Read lines (keep indent), drop PDF page furniture ----
+  const src = [];
+  let afterMore = false;
+  for(const raw of t.split("\n")){
+    const exp = raw.replace(/\t/g, "    ");
+    let s = exp.trim();
+    if(!s){ src.push({ ind:0, s:"" }); continue; }
+    if(/^\d{1,3}\.$/.test(s)) continue;                                   // page numbers
+    if(/^\(MORE\)$/i.test(s)){ afterMore = true; continue; }              // dialogue split across pages
+    if(/^\(?CONTINUED\)?:?(\s*\(\d+\))?$/i.test(s)) continue;
+    const sn = s.match(/^(\d+[A-Z]?)\s+(.*?)\s+\1$/);                      // scene numbers both sides
+    if(sn && lineLooksLikeSceneHeading(sn[2])) s = sn[2];
+    src.push({ ind: exp.length - exp.replace(/^\s+/, "").length, s, afterMore });
+    afterMore = false;
+  }
+  while(src.length && !src[0].s) src.shift();
+  while(src.length && !src[src.length-1].s) src.pop();
+  if(!src.length) return [{ type:"action", runs:R("") }];
+
+  const filled = src.filter(x => x.s);
+  const base = Math.min(...filled.map(x => x.ind));
+  const useIndent = filled.filter(x => x.ind - base >= 6).length >= 2;
+  // Blank lines that only mark PDF page breaks don't count: real element gaps are frequent.
+  const hasBlanks = src.filter(x => !x.s).length >= Math.max(1, filled.length * 0.12);
+  // A PDF wraps every line at ~61 chars. Typed text has longer lines. Allow a few garbled long lines.
+  const hardWrapped = filled.length >= 4 && filled.filter(x => x.s.length > 72).length <= Math.max(1, filled.length * 0.03);
+
+  // ---- 2) Classify each line ----
+  const items = [];   // { type, s, blankBefore }
+  let prev = "", blank = false, dual = null;
+  const DUAL_COL = 31;   // right column of Final Draft dual dialogue starts ~3.1" right of the action margin
+  for(let i = 0; i < src.length; i++){
+    const x = src[i], s = x.s;
+    if(!s){ blank = true; dual = null; continue; }
+    const rel = x.ind - base;
+    let type;
+
+    // Dual dialogue (indented PDF copies): two speaker columns side by side
+    if(useIndent){
+      const line = " ".repeat(rel) + s;
+      const L = line.slice(0, DUAL_COL).trim(), Rt = line.slice(DUAL_COL).trim();
+      const isHead = L && Rt && rel >= 8 && looksName(L) && looksName(Rt) && /\s{3,}/.test(line.trim());
+      if(isHead){
+        dual = { left:{ c:[L], d:[] }, right:{ c:[Rt], d:[] } };
+        items.push({ type:"dual", dual, blankBefore: blank });
+        prev = "dual"; blank = false; continue;
+      }
+      // A line running across both columns (no wide gap) is ordinary text again: the dual block is over.
+      if(dual && prev === "dual" && L && Rt && !/\S\s{3,}\S/.test(line.trim())){ dual = null; prev = "action"; blank = true; }
+      if(dual && prev === "dual"){
+        const sides = [["left", L], ["right", Rt]];
+        for(const [k, v] of sides){
+          if(!v) continue;
+          if(/^\((?:CONT['’]D|V\.?O\.?|O\.?S\.?|O\.?C\.?)\)$/i.test(v) && !dual[k].d.length) dual[k].c.push(v);
+          else dual[k].d.push(v);
+        }
+        continue;
+      }
+    }
+
+    // A "NAME (CONT'D)" straight after (MORE) just continues the same speech: skip it
+    if(x.afterMore && looksName(s) && (prev === "dialogue" || prev === "parenthetical")){ continue; }
+
+    if(lineLooksLikeSceneHeading(s)) type = "scene";
+    else if(useIndent){
+      if(rel >= 30) type = (looksLikeTransition(s) || isMostlyUpper(s)) ? "transition" : "dialogue";
+      else if(rel >= 17) type = isParen(s) ? "parenthetical" : (looksName(s) ? "character" : "dialogue");
+      else if(rel >= 6) type = (isParen(s) || (prev === "parenthetical" && !blank && !/\)$/.test(items[items.length-1].s))) ? "parenthetical" : "dialogue";
+      else type = looksLikeTransition(s) ? "transition" : "action";
+      // Indented text right after a blank that isn't under a speaker is still dialogue only if a cue precedes it
+      if((type === "dialogue" || type === "parenthetical") && blank && prev !== "character") type = "action";
+    } else {
+      const inSpeech = prev === "character" || prev === "parenthetical" || prev === "dialogue";
+      if(looksLikeTransition(s)) type = "transition";
+      else if(prev === "parenthetical" && !blank && !/\)\s*$/.test(items[items.length-1].s)) type = "parenthetical";
+      else if(isParen(s) && inSpeech && !blank) type = "parenthetical";
+      else if(looksName(s) && prev !== "character" && prev !== "parenthetical" &&
+              (blank || !hasBlanks || (src[i+1] && src[i+1].s && !looksName(src[i+1].s) && !lineLooksLikeSceneHeading(src[i+1].s)))) type = "character";
+      else if((prev === "character" || prev === "parenthetical") && !blank) type = "dialogue";   // always dialogue under a cue
+      else if(prev === "dialogue" && !blank){
+        // Line right after dialogue with no gap: either the speech wraps on, or (PDF copies) action resumes.
+        const last = items[items.length-1].s;
+        if(hasBlanks) type = (/[.!?…"]$/.test(last) && looksLikeNarrationAction(s)) ? "action" : "dialogue";
+        else {
+          // A finished sentence followed by narration or a NAME in caps is action resuming, even if the line was full.
+          const ended = /[.!?…"]$/.test(last);
+          const actionish = looksLikeNarrationAction(s) || /^[A-Z][A-Z'’\-]{1,}\b/.test(s);
+          type = (__wraps(last, s, "dialogue") && !(ended && actionish)) ? "dialogue" : "action";
+        }
+      }
+      else type = "action";
+    }
+    items.push({ type, s, blankBefore: blank });
+    prev = type; blank = false;
+  }
+
+  // ---- 3) Rejoin hard-wrapped lines into paragraphs ----
+  // Standard screenplay column widths in characters (Courier 12, 10 chars per inch)
+  function __width(type){ return { action:61, scene:61, dialogue:35, parenthetical:26, transition:20 }[type] || 61; }
+  function __wraps(prevLine, nextLine, type){
+    if(!hardWrapped) return false;
+    const w = (nextLine.match(/^\S+/) || [""])[0].length;
+    return prevLine.length + 1 + w > __width(type) - 2;
+  }
+  const els = [];
+  for(const it of items){
+    const last = els[els.length-1];
+    const joinable = last && !it.blankBefore && last.type === it.type &&
+      (it.type === "action" || it.type === "dialogue" || it.type === "parenthetical");
+    if(joinable){
+      const tail = last.lines[last.lines.length-1];
+      // Parentheticals rejoin until the closing ")". Others rejoin when the previous line was full.
+      const cont = it.type === "parenthetical" ? !/\)\s*$/.test(tail) : (hasBlanks && it.type === "dialogue" ? true : __wraps(tail, it.s, it.type));
+      if(cont){ last.lines.push(it.s); continue; }
+    }
+    els.push({ type: it.type, lines: [it.s], dual: it.dual, blankBefore: it.blankBefore });
+  }
+
+  // ---- 4) Emit lines with Final Draft spacing (one blank line between blocks) ----
+  const out = [];
+  const speech = (t) => t === "dialogue" || t === "parenthetical";
+  const push = (ln) => out.push(ln);
+  const blankLine = () => { if(out.length && !(out[out.length-1].type === "action" && out[out.length-1].runs[0].t === "")) push({ type:"action", runs:R("") }); };
+  for(let i = 0; i < els.length; i++){
+    const e = els[i], p = els[i-1];
+    const sameBlock = p && (speech(e.type) && (p.type === "character" || speech(p.type)));
+    if(p && !sameBlock) blankLine();
+    if(e.type === "dual"){
+      const side = (d) => ({ characterRuns: R(d.c.join(" ").replace(/\s+/g, " ")), dialogueRuns: R(d.d.join(" ").replace(/\s+/g, " ")) });
+      push({ type:"dual", dual:{ left: side(e.dual.left), right: side(e.dual.right) }, runs: R("") });
+      continue;
+    }
+    push({ type: e.type, runs: R(e.lines.join(" ").replace(/\s{2,}/g, " ")) });
+  }
+  if(out.length && out[out.length-1].type === "dual") push({ type:"action", runs:R("") });
+  if(out.length && out[0].type === "dual") out.unshift({ type:"action", runs:R("") });
+  return out;
+}
+
+function reflowWrappedPlainPaste(lines){
+  const out = [];
+  const endsSentence = (s) => /[\.\!\?\:]\s*$/.test(s);
+  const startsLower = (s) => /^[a-z]/.test((s||"").trim());
+  const startsParen = (s) => /^\(/.test((s||"").trim());
+
+  // Heuristic: identify action/narration lines that often follow dialogue without an empty line
+  // after PDF paste (e.g., "Her son paws at her leg...", "She crosses...", "The door..." etc.).
+  // We use this to avoid "sucking" action into dialogue mode.
+  const looksLikeActionNarration = (s) => {
+    const t = (s||"").trim();
+    if(!t) return false;
+    // Sentence case, with lowercase present.
+    if(!/^[A-Z]/.test(t) || !/[a-z]/.test(t)) return false;
+    // Common narration starters.
+    const starters = /^(Her|His|Their|She|He|They|The|A|An|Outside|Inside|In|On|At|Across|Behind|Above|Below)\b/;
+    if(!starters.test(t)) return false;
+    // Longer and clausey tends to be action, not dialogue.
+    if(t.length < 24) return false;
+    // Often contains punctuation typical of action prose.
+    if(!/[\,\.\;\:—\-]/.test(t)) return false;
+    return true;
+  };
+
+  for(let i=0;i<lines.length;i++){
+    const cur = lines[i];
+    const curText = (cur.runs||[]).map(r=>r.t||"").join("");
+    const next = lines[i+1];
+    const nextText = next ? (next.runs||[]).map(r=>r.t||"").join("") : "";
+
+    // Always keep scene/transition/character as standalone paragraphs.
+    if(cur.type === "scene" || cur.type === "transition" || cur.type === "character" || cur.type === "parenthetical"){
+      out.push(cur);
+      continue;
+    }
+
+    // Attempt to merge action/dialogue hard-wrapped lines.
+    if((cur.type === "action" || cur.type === "dialogue") && next && next.type === cur.type){
+      // If current line likely continues (no terminal punctuation) OR next starts lowercase, merge.
+      if(!endsSentence(curText) || startsLower(nextText)){
+        // Merge by appending a space + nextText (preserve original as unformatted run)
+        const mergedText = (curText.trimEnd() + " " + nextText.trimStart()).replace(/\s+/g, " ");
+        // Replace current, skip next
+        lines[i+1] = { ...next, type: cur.type, runs:[{t: mergedText,b:false,i:false,u:false,s:false,c:false}] };
+        // Don't push current yet; it has been merged into next slot.
+        continue;
+      }
+    }
+
+    // Dialogue often continues across multiple hard-wrapped lines even if next is misclassified as action.
+    if(cur.type === "dialogue" && next && next.type === "action" && (startsLower(nextText) || startsParen(nextText))){
+      const mergedText = (curText.trimEnd() + " " + nextText.trimStart()).replace(/\s+/g, " ");
+      lines[i+1] = { ...next, type: "dialogue", runs:[{t: mergedText,b:false,i:false,u:false,s:false,c:false}] };
+      continue;
+    }
+
+    out.push(cur);
+  }
+
+  // Second pass: rebuild dialogue chaining when characters are detected in a PDF-like paste.
+  const chained = [];
+  let mode = "action";
+  for(const ln of out){
+    const txt = (ln.runs||[]).map(r=>r.t||"").join("").trim();
+    if(ln.type === "scene" || ln.type === "transition"){
+      mode = "action";
+      chained.push(ln);
+      continue;
+    }
+    if(ln.type === "character"){
+      mode = "dialogue";
+      chained.push(ln);
+      continue;
+    }
+    if(ln.type === "parenthetical"){
+      mode = "dialogue";
+      chained.push(ln);
+      continue;
+    }
+    if(mode === "dialogue" && ln.type === "action" && txt){
+      // If we're in dialogue mode, only chain into dialogue when it doesn't look like narration.
+      // This prevents action paragraphs after dialogue from being mis-typed when PDF paste
+      // removes the separating blank line.
+      if(looksLikeActionNarration(txt)){
+        mode = "action";
+        chained.push(ln);
+      } else {
+        chained.push({ ...ln, type: "dialogue" });
+      }
+      continue;
+    }
+    // Reset mode on blank or clear action paragraphs.
+    if(!txt) mode = "action";
+    chained.push(ln);
+  }
+
+  return chained;
+}
+
+// Clean one pasted line: layout comes from the element type, not from spaces/tabs.
+// Strip leading/trailing spaces & tabs (PDF/Final Draft copies use them for indents,
+// which pushed text past the page margins) and turn non-breaking spaces into normal ones.
+function __cleanPastedRuns(runs){
+  const out = (runs || []).map(r => ({ ...r, t: String(r.t || "").replace(/[\u00A0\u2007\u202F]/g, " ").replace(/\t/g, " ") }));
+  while(out.length && !out[0].t.replace(/^\s+/, "")){ out.shift(); }
+  if(out.length) out[0].t = out[0].t.replace(/^\s+/, "");
+  while(out.length && !out[out.length-1].t.replace(/\s+$/, "")){ out.pop(); }
+  if(out.length) out[out.length-1].t = out[out.length-1].t.replace(/\s+$/, "");
+  if(!out.length) out.push({t:"",b:false,i:false,u:false,s:false,c:false});
+  return out;
+}
+
+function pasteLinesModelAtCaret(lines){
+  if(!lines || !lines.length) return;
+  lines = lines.map(l => ({ ...l, runs: __cleanPastedRuns(l.runs) }));
+
+  scheduleSnapshot("paste-rich");
+  deleteSelectionWordlike();
+
   const editor = $("#scriptEditor");
-  try{ if(__copySelection(e)) e.preventDefault(); }catch(_e){}
+  const sel = window.getSelection();
+  if(!editor || !sel || sel.rangeCount===0) return;
+  let r = sel.getRangeAt(0);
+
+  // Robustness: after Cmd/Ctrl+A (or other broad selections), the browser range can be anchored
+  // on the editor root instead of inside a .line. Final Draft/Word still allow paste-replace.
+  let line = getActiveLine();
+  if(!line){
+    line = editor.querySelector(".line") || null;
+    if(!line){
+      const nl = makeLine("action", [{t:"",b:false,i:false,u:false,s:false,c:false}]);
+      editor.innerHTML = "";
+      editor.appendChild(nl);
+      line = nl;
+    }
+    // Place caret at the start of this fallback line so locateScriptIndex works.
+    try{ placeCaretAtLineIndex(line.dataset.id, 0); }catch(_e){}
+    r = (sel && sel.rangeCount) ? sel.getRangeAt(0) : r;
+  }
+
+
+  const touched = [line];
+  const loc = locateScriptIndex(r.startContainer, r.startOffset);
+  const splitIdx = loc ? loc.index : getLineTextLength(line);
+
+  const baseRuns = lineRunsFromDOM(line);
+  const [leftRuns, rightRuns] = splitRuns(baseRuns, splitIdx);
+
+  // Apply first line into current line
+  const first = lines[0];
+  if(first && first.type) line.dataset.type = first.type;
+
+  const mergedFirst = mergeRuns(leftRuns, first.runs || [{t:"",b:false,i:false,u:false,s:false,c:false}]);
+  line.innerHTML = "";
+  line.appendChild(renderRuns(mergedFirst));
+
+  let insertAfter = line;
+
+  // Middle lines become new lines
+  for(let i=1;i<lines.length;i++){
+    const item = lines[i];
+    const isLast = (i === lines.length-1);
+    const runs = item.runs || [{t:"",b:false,i:false,u:false,s:false,c:false}];
+
+    if(isLast){
+      // Last line gets the rightRuns appended
+      const finalRuns = mergeRuns(runs, rightRuns);
+      const endLine = makeLine(item.type || (line.dataset.type||"action"), finalRuns);
+      insertAfter.parentElement.insertBefore(endLine, insertAfter.nextSibling);
+      insertAfter = endLine;
+
+      touched.push(endLine);
+      // Caret at end of pasted content (before rightRuns)
+      const pastedLen = runsTextLength(runs);
+      placeCaretAtLineIndex(endLine.dataset.id, pastedLen);
+    } else {
+      const nl = item.type === "dual"
+        ? makeLineFromModel({ type:"dual", dual:item.dual })
+        : makeLine(item.type || (line.dataset.type||"action"), runs);
+      insertAfter.parentElement.insertBefore(nl, insertAfter.nextSibling);
+      insertAfter = nl;
+      touched.push(nl);
+    }
+  }
+
+  // If only one line pasted, caret should end at end of inserted content within current line
+  if(lines.length === 1){
+    const pastedLen = runsTextLength(first.runs || []);
+    placeCaretAtLineIndex(line.dataset.id, splitIdx + pastedLen);
+  }
+
+  // Enforce screenplay boundary spacing (e.g., blank line before CHARACTER, around SCENE).
+  for(const ln of touched){
+    try{ _applyBoundarySpacing(ln); }catch(_e){}
+  }
+
+  normalizeEditorStructure();
+  paginateWhenReady_();
+      }
+
+
+  // Paste
+  // Paste (rich if available; otherwise screenplay-aware plain text)
+$("#scriptEditor").addEventListener("paste", (e) => {
+  e.preventDefault();
+  const cd = e.clipboardData || window.clipboardData;
+  const htmlData = cd ? cd.getData("text/html") : "";
+  const plainData = cd ? cd.getData("text/plain") : "";
+
+  let lines = null;
+
+  if(htmlData && /<(p|div|li|br|b|strong|i|em|u|s|strike|span)\b/i.test(htmlData)){
+    try{
+      lines = parseClipboardHTMLToLines(htmlData);
+    }catch(err){
+      lines = null;
+    }
+  }
+
+  if(!lines){
+    lines = parsePlainScreenplayTextToLines(plainData || "");
+  }
+
+  pasteLinesModelAtCaret(lines);
+});
+
+// Copy: keep focus stable (some browsers briefly blur contenteditable after Cmd/Ctrl+C when
+// the range is anchored on the editor root). We don't override clipboard content here.
+$("#scriptEditor").addEventListener("copy", (_e) => {
+  const editor = $("#scriptEditor");
   setTimeout(() => {
     try{ editor && editor.focus({preventScroll:true}); }catch(_e2){}
   }, 0);
@@ -8923,8 +9545,7 @@ $("#scriptEditor").addEventListener("cut", (e) => {
   e.preventDefault();
   try{
     const text = sel.toString();
-    if(__copySelection(e)){ /* done */ }
-    else if(e.clipboardData){
+    if(e.clipboardData){
       e.clipboardData.setData("text/plain", text);
     } else if(window.clipboardData){
       window.clipboardData.setData("Text", text);
@@ -10687,7 +11308,7 @@ async function __handleConflict(source, d, name){
   let taken = []; try{ taken = JSON.parse(localStorage.getItem("SCRIPTY_LAST_LIST_V1") || "[]").map((f) => f && String(f.name || "").replace(/\.json$/i, "")); }catch(_e){}
   const copyName = nextCopyName(name, taken); void stamp;
   d.meta.rev = 1; d.meta.pid = newPid; d.meta.fileId = "";
-  const res = await driveSaveDoc_(__cloud.endpoint, { action:"save", fileId:"", pid:newPid, name:copyName, copyOf: __cloud.fileId || "", doc:d });
+  const res = await driveSaveDoc_(__cloud.endpoint, { action:"save", fileId:"", pid:newPid, name:copyName, doc:d });
   if(!res || res.ok !== true) throw new Error((res && res.error) || "Couldn't save the copy.");
   __cloud.fileId = extractFileIdFromPayload_(res);
   __cloud.pid = newPid;
@@ -12262,8 +12883,8 @@ ${TP.join("\n")}
     }
 
     window.__scriptyExportBudget = function(){
-      if(window.__scriptyMe && window.__scriptyMe.role && window.__scriptyMe.role !== "owner" && !window.__scriptyMe.canSync){
-        alert("Only owners and editors of this script's project can export budgets.");
+      if(window.__scriptyMe && window.__scriptyMe.role && window.__scriptyMe.role !== "owner"){
+        alert("Only the owner can export budgets.");
         return;
       }
       const shade = document.createElement("div");
@@ -12345,8 +12966,8 @@ ${TP.join("\n")}
     }
 
     window.__scriptyExportSchedule = function(){
-      if(window.__scriptyMe && window.__scriptyMe.role && window.__scriptyMe.role !== "owner" && !window.__scriptyMe.canSync){
-        alert("Only owners and editors of this script's project can export schedules.");
+      if(window.__scriptyMe && window.__scriptyMe.role && window.__scriptyMe.role !== "owner"){
+        alert("Only the owner can export schedules.");
         return;
       }
       const shade = document.createElement("div");
@@ -12428,8 +13049,8 @@ ${TP.join("\n")}
     }
 
     window.__scriptyExportShotlist = function(){
-      if(window.__scriptyMe && window.__scriptyMe.role && window.__scriptyMe.role !== "owner" && !window.__scriptyMe.canSync){
-        alert("Only owners and editors of this script's project can export shot lists.");
+      if(window.__scriptyMe && window.__scriptyMe.role && window.__scriptyMe.role !== "owner"){
+        alert("Only the owner can export shot lists.");
         return;
       }
       const shade = document.createElement("div");
@@ -12510,8 +13131,8 @@ ${TP.join("\n")}
     }
 
     window.__scriptyExportProdDocs = function(){
-      if(window.__scriptyMe && window.__scriptyMe.role && window.__scriptyMe.role !== "owner" && !window.__scriptyMe.canSync){
-        alert("Only owners and editors of this script's project can export production docs.");
+      if(window.__scriptyMe && window.__scriptyMe.role && window.__scriptyMe.role !== "owner"){
+        alert("Only the owner can export production docs.");
         return;
       }
       const shade = document.createElement("div");
@@ -12943,34 +13564,6 @@ ${TP.join("\n")}
     }
   })();
 
-  // ---------- Review menu: the switch and "Next Change" ----------
-  (function __reviewUI(){
-    const phone = () => window.matchMedia("(max-width: 760px)").matches;   // the open menu covers the page there
-    document.getElementById("mReviewMode")?.addEventListener("click", () => {
-      const on = !window.__scriptyReview.isOn();
-      window.__scriptyReview.set(on);
-      try{ setStatus(on ? "Draft & review on." : "Draft & review off: hidden, nothing deleted."); }catch(_e){}
-    });
-    let last = "";
-    document.getElementById("mNextChange")?.addEventListener("click", () => {
-      if(phone()) closeMenus();
-      try{ if(window.__scriptyViewMode && window.__scriptyViewMode() === "notes") window.__scriptyShowScript(); }catch(_e){}
-      __revDraw();
-      // a paragraph split over a page break is one change
-      const lines = Array.from(document.querySelectorAll("#scriptEditor .line.revMarked")).filter(l => l.dataset.cont !== "1");
-      if(!lines.length) return;
-      const at = lines.findIndex(l => l.dataset.id === last);
-      const third = window.innerHeight / 3;
-      const i = at >= 0 ? (at + 1) % lines.length : Math.max(0, lines.findIndex(l => l.getBoundingClientRect().top > third));
-      const line = lines[i];
-      last = line.dataset.id;
-      window.scrollTo({ top: window.scrollY + line.getBoundingClientRect().top - third, behavior: "smooth" });
-      line.classList.remove("rvFlash"); void line.offsetWidth; line.classList.add("rvFlash");
-      setTimeout(() => line.classList.remove("rvFlash"), 1800);
-      try{ setStatus(`Change ${i + 1} of ${lines.length}.`); }catch(_e){}
-    });
-  })();
-
   // ---------- Comments UI ----------
   (function __commentsUI(){
     const editor = document.getElementById("scriptEditor");
@@ -13112,7 +13705,6 @@ ${TP.join("\n")}
       try{ scheduleSnapshot("comment"); }catch(_e){}
       const id = newId();
       const now = new Date().toISOString();
-      if(!window.__scriptyReview.isOn()) window.__scriptyReview.set(true);   // a new comment has to be seen
       __COMMENTS[id] = { text: "", color: lastColor, resolved: false, created: now, updated: now, by: (window.__scriptyMe && window.__scriptyMe.name) || "" };
       if(lastColor === "custom" && lastTopic){ __COMMENTS[id].hex = lastTopic.hex; __COMMENTS[id].label = lastTopic.label; }
       if(!applyIdToRange(d, id)){ delete __COMMENTS[id]; return; }
@@ -13395,17 +13987,6 @@ ${TP.join("\n")}
       while(n){ if(n.classList && n.classList.contains("line") && n.dataset.type === "scene") return (n.textContent || "").trim().toUpperCase(); n = n.previousElementSibling; }
       return "";
     }
-    const nextBtn = document.getElementById("mNextComment");
-    let lastNext = "";
-    nextBtn?.addEventListener("click", () => {
-      const ids = orderedIds().filter(id => !__COMMENTS[id].resolved);
-      if(!ids.length) return;
-      if(window.matchMedia("(max-width: 760px)").matches) closeMenus();
-      const i = (ids.indexOf(lastNext) + 1) % ids.length;
-      lastNext = ids[i];
-      jumpTo(lastNext);
-      try{ setStatus(`Comment ${i + 1} of ${ids.length}.`); }catch(_e){}
-    });
     let listTimer = 0;
     function renderList(){
       clearTimeout(listTimer);
@@ -13416,7 +13997,6 @@ ${TP.join("\n")}
         const done = Object.keys(__COMMENTS).filter(id => __COMMENTS[id] && __COMMENTS[id].resolved)
           .sort((a, b) => String(__COMMENTS[b].resolvedAt || __COMMENTS[b].updated || "").localeCompare(String(__COMMENTS[a].resolvedAt || __COMMENTS[a].updated || "")));
         const badge = document.getElementById("cmtCount"); if(badge){ badge.textContent = open.length ? String(open.length) : ""; }
-        if(nextBtn){ nextBtn.disabled = !open.length || document.body.classList.contains("hideComments"); nextBtn.querySelector(".rvCount").textContent = open.length || ""; }
         const rbadge = document.getElementById("resCount"); if(rbadge){ rbadge.textContent = done.length ? String(done.length) : ""; }
         const item = (id) => {
           const cm = __COMMENTS[id], c = colorOf(cm.color, cm);
@@ -13496,21 +14076,15 @@ ${TP.join("\n")}
     tabCmts?.addEventListener("click", () => sideTab("comments"));
     tabRes?.addEventListener("click", () => sideTab("resolved"));
 
-    // Review > Show Comments. The Draft & Review switch hides them too, without changing this choice.
+    // View > Show Comments
     const viewBtn = document.getElementById("mToggleComments");
-    let showComments = true; try{ showComments = localStorage.getItem("SCRIPTY_HIDE_COMMENTS_V1") !== "1"; }catch(_e){}
-    const syncView = () => {
-      const reviewOn = window.__scriptyReview.isOn();
-      document.body.classList.toggle("hideComments", !showComments || !reviewOn);
-      if(viewBtn){ viewBtn.setAttribute("aria-checked", showComments ? "true" : "false"); const t = viewBtn.querySelector(".tick"); if(t) t.textContent = showComments ? "✓" : ""; }
-      if(!reviewOn){ if(!pop.hidden) saveEditor(); if(document.getElementById("outline").hidden) sideTab("scenes"); }
-      scheduleMarks(); renderList(); hideTip();
-    };
+    const syncView = () => { const on = !document.body.classList.contains("hideComments"); if(viewBtn){ viewBtn.setAttribute("aria-checked", on ? "true" : "false"); const t = viewBtn.querySelector(".tick"); if(t) t.textContent = on ? "✓" : ""; } };
     viewBtn?.addEventListener("click", () => {
-      showComments = !showComments;
-      try{ localStorage.setItem("SCRIPTY_HIDE_COMMENTS_V1", showComments ? "0" : "1"); }catch(_e){}
-      syncView();
+      document.body.classList.toggle("hideComments");
+      try{ localStorage.setItem("SCRIPTY_HIDE_COMMENTS_V1", document.body.classList.contains("hideComments") ? "1" : "0"); }catch(_e){}
+      syncView(); scheduleMarks(); hideTip();
     });
+    try{ if(localStorage.getItem("SCRIPTY_HIDE_COMMENTS_V1") === "1") document.body.classList.add("hideComments"); }catch(_e){}
     syncView();
     document.getElementById("mAddComment")?.addEventListener("click", () => { try{ closeMenus(); }catch(_e){} addComment(); });
 
@@ -13520,7 +14094,7 @@ ${TP.join("\n")}
     window.addEventListener("resize", scheduleMarks);
     document.addEventListener("scripty:pageSizeChanged", scheduleMarks);
 
-    window.__scriptyComments = { syncView, add: addComment, remove: removeComment, removeMany: removeComments, decorate, open: openEditor, jumpTo, all: () => __COMMENTS };
+    window.__scriptyComments = { add: addComment, remove: removeComment, removeMany: removeComments, decorate, open: openEditor, jumpTo, all: () => __COMMENTS };
     setTimeout(decorate, 300);
   })();
 
@@ -13747,7 +14321,7 @@ ${TP.join("\n")}
               : `<button type="button" data-a="start" style="background:#ececf0;color:#111;border-color:#ececf0;font-weight:600">Start ${__revColorNameUI(pick)} revision</button>`}
             ${count ? `<button type="button" data-a="clear">Clear all marks…</button>` : ""}
           </div>
-          <div class="revInfo">${v.on ? "Starting the next revision keeps the current asterisks and marks new changes on top." : (window.__scriptySceneLock.get().on ? "" : "Tip: lock your scene numbers too (Format › Scene Headings › Lock Scene Numbers) so new scenes become 12A, 12B…")}</div>
+          <div class="revInfo">${v.on ? "Starting the next revision keeps the current asterisks and marks new changes on top." : (window.__scriptySceneLock.get().on ? "" : "Tip: lock your scene numbers too (Format › Pages › Lock Scene Numbers) so new scenes become 12A, 12B…")}</div>
           <div class="wmActs"><button type="button" data-a="close">Close</button></div>
         </div>`;
       shade.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { pick = b.dataset.c; render(); });
@@ -14212,8 +14786,8 @@ ${TP.join("\n")}
       __LIVE.room = room;
       // Retired room keys (Code.gs v21 sends them as live.prev after a team-password change or a
       // Private lock): clear the old live copy of the script so the old key stops revealing it.
-      // Only when everything in it was already saved to Drive, and never the storyboard or its Bin (the
-      // Storyboard page moves those across itself).
+      // Only when everything in it was already saved to Drive, and never the storyboard (the
+      // Storyboard page moves that across itself).
       try{
         (Array.isArray(live.prev) ? live.prev : []).filter(k => k && k !== live.room).forEach(async (k) => {
           try{
@@ -14222,7 +14796,7 @@ ${TP.join("\n")}
             if(!ov) return;
             const om = ov.meta || {};
             if((om.editedAt || 0) > (om.savedAt || 0)) return;   // unsaved edits in there: leave it
-            await Promise.all(Object.keys(ov).filter(c => c !== "storyboard" && c !== "storyboardBin").map(c => old.child(c).remove()));
+            await Promise.all(Object.keys(ov).filter(c => c !== "storyboard").map(c => old.child(c).remove()));
           }catch(_e){}
         });
       }catch(_e){}
@@ -17821,10 +18395,10 @@ function clearHighlights(){
 </script>
 
 <script src="camp-core.js"></script>
-<script src="breakdown.js?v=1"></script>
-<script src="elements.js?v=8"></script>
-<script src="bdtag.js?v=3" defer></script>
-<script src="spell.js?v=1" defer></script>
+<script src="breakdown.js"></script>
+<script src="elements.js?v=7"></script>
+<script src="bdtag.js?v=2" defer></script>
+<script src="spell.js" defer></script>
 <script>
 /* ---------- Camp banner: menu, sign out, email chip, back to the hub ---------- */
 (function(){

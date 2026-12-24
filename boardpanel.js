@@ -279,7 +279,7 @@ function ensureSkeleton(box){
 }
 // The script whose casting and locations a project's Board shows: the one chosen here, else the plan's, else the first
 function fileFor(pid, p){
-  const ids = H().scriptIds(p), want = S.script[pid], PP = window.CampProdPanel, planId = PP && PP.scriptFor ? PP.scriptFor(pid) : p.production && p.production.scriptId;
+  const ids = H().scriptIds(p), want = S.script[pid], planId = p.production && p.production.scriptId;
   return ids.indexOf(want) >= 0 ? want : (ids.indexOf(planId) >= 0 ? planId : (ids[0] || ""));
 }
 // Can roles and locations be added, kept, moved and removed here? (an editor, and a Google script that knows how)
@@ -348,8 +348,8 @@ function drawBody(p){
   if(!d){
     if(!rec || rec.state === "loading"){ box.innerHTML = `<div class="emptyBox bdEmpty" style="display:flex;flex-direction:column;align-items:center;gap:10px"><span class="spin" style="width:28px;height:28px"></span><b>Loading the board…</b><p>Reading the casting and locations sheet</p></div>`; return; }
     if(rec.state === "error"){ box.innerHTML = `<div class="emptyBox bdEmpty"><b>Couldn't load the board</b><p>${esc(rec.err)}</p><button class="btn" type="button" data-ba="refresh">Try again</button></div>`; return; }
-    const can = hub.canEdit(p);
-    box.innerHTML = `<div class="emptyBox bdEmpty"><b>No casting or locations sheet yet</b><p>${can ? "Create the production docs for this script and the Board fills from their Casting Shortlist and Locations Shortlist tabs." : "Nobody has created the production docs yet."}</p>${can ? `<button class="btn primary" type="button" data-ba="create">Create production docs…</button>` : ""}</div>`;
+    const owner = hub.isOwner(p);
+    box.innerHTML = `<div class="emptyBox bdEmpty"><b>No casting or locations sheet yet</b><p>${owner ? "Create the production docs for this script and the Board fills from their Casting Shortlist and Locations Shortlist tabs." : "The owner hasn't created the production docs yet."}</p>${owner ? `<button class="btn primary" type="button" data-ba="create">Create production docs…</button>` : ""}</div>`;
     return;
   }
   const tabMissing = S.tab === "cast" ? d.hasCast === false : d.hasLocations === false;
@@ -1154,7 +1154,7 @@ function wire(box, pid, p){
     if(e.target.dataset && e.target.dataset.gmoveall != null){ moveGroupAll(e.target.dataset.gmoveall, e.target.value, e.target); return; }
     const ct = e.target.dataset && e.target.dataset.ctype;
     if(ct != null && e.target.value && window.CampProdPanel){
-      window.CampProdPanel.setCastType(pid, ct, e.target.value, undefined, S.fileId);
+      window.CampProdPanel.setCastType(pid, ct, e.target.value);
       H().toast(ct + ": " + e.target.value, "ok", 1600);
       drawBody(p);
     }

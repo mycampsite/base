@@ -2,8 +2,7 @@
    One place for everything that drives the production docs: which script, how many shoot days,
    start date, shooting week, page limit per day, call times, and which scenes shoot on which day.
    The script is the source of truth: the panel re-reads it (breakdown.js) and keeps the plan in step
-   (production.js), then saves the plan for the whole team, live. Each script has its own plan (production.js, planPlace):
-   the script picked here is this device's choice of which plan to look at, and changes nothing for anyone else.
+   (production.js), then saves the plan to projects/<pid>/production for the whole team, live.
    Needs: breakdown.js, production.js and window.__CampHub (set up by index.html). */
 (function(){
 "use strict";
@@ -11,7 +10,7 @@ const P = window.CampProduction, B = window.CampBreakdown;
 // a scene's number as the script shows it (locked numbers like 12A), else its position
 const SN = (s) => s ? (s.sno || s.n) : "";
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
-const PICK_KEY = "Camp_PLAN_SCRIPT_V1_", OPEN_KEY = "Camp_PROD_PANEL_OPEN_V1", DOOD_KEY = "Camp_PROD_DOOD_OPEN_V1", SHOTS_KEY = "Camp_PROD_SHOTS_OPEN_V1";
+const OPEN_KEY = "Camp_PROD_PANEL_OPEN_V1", DOOD_KEY = "Camp_PROD_DOOD_OPEN_V1", SHOTS_KEY = "Camp_PROD_SHOTS_OPEN_V1";
 const lsGet = (k) => { try{ return localStorage.getItem(k); }catch(_e){ return null; } };
 const lsSet = (k, v) => { try{ localStorage.setItem(k, v); }catch(_e){} };
 
@@ -23,10 +22,9 @@ const S = {
   csErr: {},
   busy: {},             // pid -> what's being built right now ("cs" | "sync")             // pid -> last call-sheet error
   doodOpen: lsGet(DOOD_KEY) === "1",
-  scriptPick: {},        // pid -> the script whose plan is showing (this device only)
   scripts: {},           // scriptId -> { state:"loading"|"ok"|"error", bd, err, modified }
   shots: {},             // scriptId -> { state:"loading"|"ok"|"error", map:{ sceneId:[shot] } } from the storyboard
-  notice: {},            // pid|scriptId -> { added:[], removed:[], moved:[] } shown until dismissed
+  notice: {},            // pid -> { added:[], removed:[], moved:[] } shown until dismissed
   dayTab: {},            // pid -> day shown on a phone (-1 = Unscheduled)
   setOpen: false,        // phone: the settings block
   pick: null,            // scene id chosen for "move to…" (click / touch)
@@ -74,8 +72,6 @@ const css = `
 .ctlTitle svg{ width:15px; height:15px; transition:transform .15s; }
 #ctl:not(.open) .ctlTitle svg.car{ transform:rotate(-90deg); }
 .ctlChips{ display:flex; gap:6px; flex-wrap:wrap; flex:1; min-width:0; }
-.ctlPick{ display:flex; align-items:center; gap:6px; font-size:12px; color:var(--uiMuted); flex:0 1 auto; min-width:0; }
-.ctlPick select{ max-width:240px; min-width:0; height:30px; text-overflow:ellipsis; }
 .ctlChip{ font-size:11.5px; color:var(--uiMuted); border:1px solid var(--uiBorder); border-radius:999px; padding:2px 9px; white-space:nowrap; }
 .ctlChip.warn{ color:#f1c76b; border-color:rgba(241,199,107,.4); }
 .ctlChip.ok{ color:#8fe3a6; border-color:rgba(143,227,166,.35); }
@@ -245,7 +241,6 @@ const css = `
 @media (max-width:760px){
   /* One slim header row: the status chips scroll sideways, the refresh/undo/redo/More buttons sit at the end */
   .ctlHead{ padding:8px 10px; gap:8px; flex-wrap:nowrap; }
-  .ctlHead:has(.ctlPick){ flex-wrap:wrap; } .ctlPick{ flex:1 0 100%; } .ctlPick select{ flex:1; max-width:none; height:40px; font-size:16px; }
   .ctlChips{ flex:1 1 0; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
   .ctlChips::-webkit-scrollbar{ display:none; }
   .ctlChip{ flex:0 0 auto; }
@@ -393,9 +388,7 @@ function weatherFor(w, iso){
 function sunFor(w, iso){ if(!w || w.lat == null || !iso) return null; const s = P.sunTimes(iso, w.lat, w.lng); return s ? { rise: P.hmIn(s.rise, w.tz), set: P.hmIn(s.set, w.tz) } : null; }
 // What goes in a scene's "Special req. / equipment": the breakdown's booking categories
 const REQ_CATS = ["stunts", "vehicles", "weapons", "sfx", "mfx", "vfx", "animals", "wrangler", "camera", "equipment", "security", "labor"];
-// …plus the project's own ones that go in the day needs, less any that are hidden (Breakdown > Categories)
-const reqCats = () => { const E = window.CampElements; return E ? REQ_CATS.filter((id) => E.CATS.some((c) => c.id === id)).concat(E.CATS.filter((c) => c.own && c.needs).map((c) => c.id)) : REQ_CATS; };
-const reqOf = (s) => reqCats().filter((c) => s && s.needs && (s.needs[c] || []).length).map((c) => s.needs[c].join(", ")).join(", ");
+const reqOf = (s) => REQ_CATS.filter((c) => s && s.needs && (s.needs[c] || []).length).map((c) => s.needs[c].join(", ")).join(", ");
 const fmtMins = (m) => { m = Math.round(Number(m) || 0); return m >= 60 ? Math.floor(m / 60) + "h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : "") : m + "m"; };
 function fmtTime(hm){
   const m = /^(\d{2}):(\d{2})$/.exec(hm || ""); if(!m) return hm || "";
@@ -474,9 +467,10 @@ function withShotTimes(bd, shotMap, plan){
 }
 // Each shot's estimated minutes by its Sheet key, for the shot list's EST. MIN column (sent with Sync). The estimate, not a
 // number typed over it (the Sheet keeps those). null if the breakdown isn't ready.
-async function shotMinutes(pid, scriptId){
+async function shotMinutes(pid){
   try{
-    const sid = scriptId || scriptFor(pid), bd = await planBd(pid, sid); if(!bd) return null;
+    const bd = await planBd(pid); if(!bd) return null;
+    const hub = H(), p = hub.project(pid), ids = hub.scriptIds(p), plan = planOf(pid), sid = (plan.scriptId && ids.indexOf(plan.scriptId) >= 0) ? plan.scriptId : ids[0];
     const map = (S.shots[sid] && S.shots[sid].map) || {}, out = {};
     bd.scenes.forEach((s) => { const list = (s.id && map[s.id]) || [], res = s.shotRes; if(!res) return; list.forEach((sh, k) => { if(sh.key && res.shots[k]) out[sh.key] = res.shots[k].auto; }); });
     return out;
@@ -494,62 +488,39 @@ window.addEventListener("focus", refreshShots);
 /* ---------- saving (whole plan; the team sees it live) ---------- */
 let saveT = 0, pending = null;
 // Undo / redo for the plan (this device's own changes). Quick runs of edits (typing a time) count as one.
-const HIST = {};   // pid|scriptId -> { undo:[json], redo:[json], at }
-const KEY = (pid, sid) => pid + "|" + sid;
-function remember(pid, sid){ const k = KEY(pid, sid); P.histRemember(HIST[k] = HIST[k] || P.histNew(), planOf(pid, sid), Date.now()); }
+const HIST = {};   // pid -> { undo:[json], redo:[json], at }
+function remember(pid){ P.histRemember(HIST[pid] = HIST[pid] || P.histNew(), planOf(pid), Date.now()); }
 function stepHist(pid, back){
-  const h = HIST[KEY(pid, scriptFor(pid))]; if(!h) return;
+  const h = HIST[pid]; if(!h) return;
   const next = P.histStep(h, planOf(pid), back);   // links to made docs aren't part of undo
   if(!next){ H().toast(back ? "Nothing to undo." : "Nothing to redo.", "ok", 1400); return; }
   save(pid, next, true); rerender();
   H().toast(back ? "Undone." : "Redone.", "ok", 1200);
 }
 // The plan in the database as this device last saw it: what an edit started from, so only the edit itself is saved
-function storedPlan(pid, sid){ const raw = P.planAt(H().project(pid), sid || scriptFor(pid)); return raw ? JSON.parse(JSON.stringify(raw)) : null; }
-// The script whose plan is showing: the one picked on this device, else the one the project planned first, else any with a plan
-function scriptFor(pid){
-  const hub = H(), p = hub.project(pid), ids = p ? hub.scriptIds(p) : [];
-  if(S.scriptPick[pid] === undefined) S.scriptPick[pid] = lsGet(PICK_KEY + pid) || "";
-  const has = (id) => ids.indexOf(id) >= 0;
-  return has(S.scriptPick[pid]) ? S.scriptPick[pid] : P.plannedScripts(p).find(has) || ids[0] || "";
-}
-// Look at another script's plan. Nothing is saved or moved: each plan stays as it is.
-function pickScript(pid, sid){
-  if(sid === scriptFor(pid)) return;
-  flush();
-  S.scriptPick[pid] = sid; lsSet(PICK_KEY + pid, sid);
-  S.pick = S.landed = S.locForm = null; delete S.dayTab[pid]; delete S.csErr[pid];
-  Object.assign(SB, { q: "", ie: "", dn: "", cast: "", hi: "", sel: [], anchor: null, landed: [], focus: null, xform: null, mform: null, addTo: null, dayOpen: {} }); delete SB.fold[pid];
-  loadShots(sid); rerender();
-}
+function storedPlan(pid){ const p = H().project(pid); return (p && p.production) ? JSON.parse(JSON.stringify(p.production)) : null; }
 // from: the stored plan the edit was made on, when that was before now (a question was asked in between)
 function save(pid, plan, noHist, from){
-  const sid = plan.scriptId = plan.scriptId || scriptFor(pid);   // a plan is only ever saved as its own script's
-  if(pending && (pending.pid !== pid || pending.sid !== sid)){ const was = pending; pending = null; setTimeout(() => send(was), 0); }   // an edit to another plan is still waiting: save it too. In its own turn: this can run while the database is still handing out news, and a write from inside that goes wrong
-  if(!noHist){ remember(pid, sid); P.histSaved(HIST[KEY(pid, sid)], plan); }
-  pending = { pid, sid, plan, base: pending ? pending.base : (from === undefined ? storedPlan(pid, sid) : from) };
+  if(pending && pending.pid !== pid) flush();   // another project's edit is still waiting: save it first, don't drop it
+  if(!noHist){ remember(pid); P.histSaved(HIST[pid], plan); }
+  pending = { pid, plan, base: pending ? pending.base : (from === undefined ? storedPlan(pid) : from) };
   clearTimeout(saveT);
   saveT = setTimeout(flush, 250);
 }
-async function flush(){ if(pending){ const was = pending; pending = null; await send(was); } }
-async function send({ pid, plan, base }){
+async function flush(){
+  if(!pending) return;
+  const { pid, plan, base } = pending; pending = null;
   try{ await H().writeProduction(pid, plan, base); }
-  catch(err){
-    const m = String((err && (err.code || err.message)) || err), first = !P.planAt(H().project(pid), plan.scriptId);
-    // ⚠ needs the schedules rule (projects/$pid/schedules)
-    if(first && P.planPlace(H().project(pid), plan.scriptId) !== "production" && /permission.denied/i.test(m)) H().toast("A second schedule can't be saved yet: the database needs the schedules rule. The project's other schedule wasn't touched.", "err", 7000);
-    else H().toast("Couldn't save the production plan: " + ((err && err.message) || err));
-  }
+  catch(err){ H().toast("Couldn't save the production plan: " + ((err && err.message) || err)); }
 }
 // Leaving within the moment an edit waits: send it first (before CampSaves decides whether to ask)
 window.addEventListener("beforeunload", flush, true);
 window.addEventListener("pagehide", flush);
 // The plan as everyone sees it right now (including an edit still waiting to save)
-function planOf(pid, scriptId){
-  const sid = scriptId || scriptFor(pid);
-  const plan = P.normalize(pending && pending.pid === pid && pending.sid === sid ? pending.plan : P.planAt(H().project(pid), sid));
-  plan.scriptId = sid;
-  return plan;
+function planOf(pid){
+  if(pending && pending.pid === pid) return P.normalize(pending.plan);
+  const p = H().project(pid);
+  return P.normalize(p && p.production);
 }
 
 /* ---------- rendering ---------- */
@@ -594,15 +565,13 @@ function draw(pid){
   const p = hub.project(pid); if(!p){ box.innerHTML = ""; return; }
   if(S.drag) return;                                   // don't rebuild the board under a drag
   const canEdit = hub.canEdit(p), ids = hub.scriptIds(p);
-  const scriptId = scriptFor(pid), raw = P.planAt(p, scriptId), plan = planOf(pid, scriptId), nk = KEY(pid, scriptId);
-  if(ids.length > 1) S.scriptPick[pid] = scriptId;   // from here on it stays on this script, whatever a teammate starts
+  const raw = p.production, plan = planOf(pid);
+  const scriptId = (plan.scriptId && ids.indexOf(plan.scriptId) >= 0) ? plan.scriptId : ids[0] || "";
   box.className = S.mode;
   if(S.mode === "off"){ return; }
   S.open = true;
-  // Each script has its own schedule: with more than one, pick which to look at (viewers too)
-  const pickSel = ids.length > 1 ? `<label class="ctlPick" title="Each script has its own schedule. This only changes which one you see.">Script<select data-s="script" aria-label="Script">${ids.map((id) => `<option value="${esc(id)}"${id === scriptId ? " selected" : ""}>${esc(hub.scriptTitle(id))}</option>`).join("")}</select></label>` : "";
   const head = (chips, acts) => `<div class="ctlHead">
-      ${pickSel}
+      
       <div class="ctlChips">${chips || ""}</div>${acts || ""}</div>`;
 
   if(!ids.length){ box.innerHTML = head(`<span class="ctlChip">Add a script to this project to plan the shoot</span>`); wire(box, pid); return; }
@@ -634,16 +603,16 @@ function draw(pid){
   // No plan yet: one click starts it from the script
   if(!raw){
     box.innerHTML = head(`<span class="ctlChip">${bd.scenes.length} scenes</span><span class="ctlChip">${P.fmtEighths(bd.totals.eighths)} pages</span><span class="ctlChip">${bd.cast.length} cast</span>`) + (S.open ? `<div class="ctlEmpty">
-        ${canEdit ? `${ids.length > 1 ? "This script has no schedule yet. It gets its own, and the other scripts' schedules stay as they are. " : ""}Camp lays out a first schedule from the script. Rearrange it, and the budget, schedule and call sheets follow.
-        <button class="btn primary sm" type="button" data-a="start">Start the production plan</button>` : ids.length > 1 ? `Nobody has started a schedule for this script yet.` : `The owner hasn't started the production plan yet.`}</div>` : "");
+        ${canEdit ? `Camp lays out a first schedule from the script. Rearrange it, and the budget, schedule and call sheets follow.
+        <button class="btn primary sm" type="button" data-a="start">Start the production plan</button>` : `The owner hasn't started the production plan yet.`}</div>` : "");
     wire(box, pid, { bd, scriptId }); return;
   }
 
   // The script is the truth: take deleted scenes off their days, list new ones
   const rec = P.syncWithScript(plan, raw.known, bd, scriptId), added = rec.added;
   const revOf = {}; rec.changed.forEach((c) => { revOf[c.id] = c; });
-  if(canEdit && (rec.save || !raw.scriptId)){   // an old save that doesn't say which script it's for: write it down
-    if(rec.removed.length || added.length) S.notice[nk] = { added, removed: rec.removed };
+  if(canEdit && rec.save){
+    if(rec.removed.length || added.length) S.notice[pid] = { added, removed: rec.removed };
     save(pid, rec.plan, true);
   }
   const pl = rec.plan, st = pl.settings, dates = P.planDates(pl);
@@ -663,8 +632,8 @@ function draw(pid){
     ${badOrder ? `<span class="ctlChip warn" title="A pinned date is on or before the day ahead of it">⚠ Days out of date order</span>` : ""}
     ${sc.state === "loading" ? `<span class="ctlChip">Updating from script…</span>` : ""}
     ${!canEdit ? `<span class="ctlChip">View only</span>` : ""}
-    ${P.callsheetsStale(raw) ? `<span class="ctlChip warn" title="The plan changed since the last Sync">⟳ Sheets behind the plan${canEdit ? ": Sync" : ""}</span>` : ""}`;
-  const hh = HIST[nk] || { undo: [], redo: [] };
+    ${P.callsheetsStale(raw) ? `<span class="ctlChip warn" title="The plan changed since the last Sync">⟳ Sheets behind the plan${hub.isOwner(p) ? ": Sync" : " (owner Syncs)"}</span>` : ""}`;
+  const hh = HIST[pid] || { undo: [], redo: [] };
   const acts = `<div class="ctlActs">
       <span class="ctlUR"><button class="btn sm ico rf${sc.state === "loading" ? " spin" : ""}" type="button" data-a="reload" aria-label="Refresh" title="Refresh: re-read the latest script and storyboard shots into this view. Nothing is written to your Sheets (Sync does that)."><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>${canEdit ? `<button class="btn sm" type="button" data-a="undo" title="Undo (Ctrl+Z)"${hh.undo.length ? "" : " disabled"}>↶</button><button class="btn sm" type="button" data-a="redo" title="Redo (Ctrl+Shift+Z)"${hh.redo.length ? "" : " disabled"}>↷</button>` : ""}</span>
       <span class="ctlMore"><button class="btn sm" type="button" data-a="menu" aria-haspopup="menu" aria-expanded="${S.menu}" title="More">⋯</button>${S.menu ? `<div class="ctlMenu" role="menu">
@@ -677,10 +646,12 @@ function draw(pid){
   if(S.mode === "cs"){ box.innerHTML = head("", "") + `<div class="ctlBody">${csView(pid, p, raw, pl, dates, scriptId)}</div>`; wire(box, pid, { bd, scriptId }); return; }
 
   const dis = canEdit ? "" : " disabled";
+  const scriptSel = ids.length > 1 ? `<label>Script<select data-s="script"${dis}>${ids.map((id) => `<option value="${esc(id)}"${id === scriptId ? " selected" : ""}>${esc(hub.scriptTitle(id))}</option>`).join("")}</select></label>` : "";
   const pageOpts = []; for(let e = 16; e <= 80; e += 4) pageOpts.push(e);
   if(pageOpts.indexOf(st.maxEighths) < 0) pageOpts.push(st.maxEighths), pageOpts.sort((a, b) => a - b);
   const phone = matchMedia("(max-width:760px)").matches;
   const settings = `<details class="setWrap"${(S.view === "strips" ? S.setOpen : (!phone || S.setOpen)) ? " open" : ""}><summary>Settings<span>${st.days} day${st.days === 1 ? "" : "s"} · ${st.perWeek}/wk · ${P.fmtEighths(st.maxEighths)} pg · ${st.maxHours}h/day</span></summary><div class="ctlSet">
+      ${scriptSel}
       <label>Shoot days<span class="ctlStep"><button type="button" data-a="days-" aria-label="One fewer day"${dis}>−</button><input type="number" min="1" max="${P.MAX_DAYS}" value="${st.days}" data-s="days"${dis}><button type="button" data-a="days+" aria-label="One more day"${dis}>+</button></span></label>
       <label>First shoot day<input type="date" value="${esc(st.start)}" data-s="start"${dis}></label>
       <label>Shooting week<select data-s="perWeek"${dis}>${[[5, "5 days (Mon–Fri)"], [6, "6 days (Mon–Sat)"], [7, "7 days"]].map(([v, n]) => `<option value="${v}"${v === st.perWeek ? " selected" : ""}>${n}</option>`).join("")}</select></label>
@@ -693,8 +664,8 @@ function draw(pid){
     </div></details>`;
 
   const hasDocs = hub.hasSheets(pid);
-  const docsNudge = hasDocs === false ? `<div class="ctlDocs">No production docs yet.${canEdit ? ` <button class="btn sm" type="button" data-a="create">Create production docs…</button>` : " An owner or editor can create them."}</div>` : "";
-  const n = S.notice[nk];
+  const docsNudge = hasDocs === false ? `<div class="ctlDocs">No production docs yet.${hub.isOwner(p) ? ` <button class="btn sm" type="button" data-a="create">Create production docs…</button>` : " The owner can create them."}</div>` : "";
+  const n = S.notice[pid];
   const sceneName = (id) => { const s = byId[id]; return s ? "Sc " + SN(s) : "a deleted scene"; };
   const notice = n ? `<div class="ctlNote"><div><b>The script changed</b><ul>
       ${n.added.length ? `<li>${n.added.length} new scene${n.added.length === 1 ? "" : "s"} (${n.added.map(sceneName).join(", ")}) ${n.added.length === 1 ? "is" : "are"} in Unscheduled.${canEdit ? ` <button class="btn sm" type="button" data-a="placeNew">Place on suggested days</button>` : ""}</li>` : ""}
@@ -1237,7 +1208,7 @@ function sbActMenu(pid, btn){
   sel.selectedIndex = 0;
   sel.addEventListener("change", () => {
     const v = sel.value; if(!v) return;
-    if(v === "bd"){ const s = byId[id]; if(s && window.CampBdPanel && window.CampBdPanel.openScene) window.CampBdPanel.openScene(s.n, s.id, scriptFor(pid)); return; }
+    if(v === "bd"){ const s = byId[id]; if(s && window.CampBdPanel && window.CampBdPanel.openScene) window.CampBdPanel.openScene(s.n, s.id); return; }
     sbSetSel([], null);
     if(v === "un"){ sbMove(pid, ids, -1, null); return; }
     const [k, n] = v.split(":"), to = Number(n), p2 = planOf(pid);
@@ -1300,7 +1271,7 @@ function sbClick(e, pid, canEdit){
     if(k === "addgo"){ if(!canEdit) return true; const f = a.closest(".sbAddF"), ids = Array.from(f.querySelectorAll("[data-af]:checked")).map((x) => x.dataset.af);
       if(!ids.length){ H().toast("Tick the scenes to add.", "err", 1600); return true; }
       const i = Number(f.dataset.day); SB.addTo = null; sbMove(pid, ids, i, null); return true; }
-    if(k === "openbd"){ try{ if(window.CampBdPanel && window.CampBdPanel.openScene) window.CampBdPanel.openScene(Number(a.dataset.n), SB.sel[0] || null, scriptFor(pid)); }catch(_e){} return true; }
+    if(k === "openbd"){ try{ if(window.CampBdPanel && window.CampBdPanel.openScene) window.CampBdPanel.openScene(Number(a.dataset.n), SB.sel[0] || null); }catch(_e){} return true; }
     return true;
   }
   const row = e.target.closest(".sbRow");
@@ -1495,7 +1466,7 @@ function sbWire(box, pid, canEdit){
     box.querySelectorAll(".sbRow").forEach((r) => r.classList.toggle("sbHide", !P.stripMatch(by[r.dataset.sid], f))); };
     q.onkeydown = (e) => { e.stopPropagation(); if(e.key === "Escape"){ q.value = ""; q.oninput(); } };
     q.onblur = () => { if(SB.q !== (q.dataset.was || "")) rerender(); }; q.dataset.was = SB.q; }
-  box.ondblclick = (e) => { const row = e.target.closest(".sbRow"); if(!row) return; const s = S.lastBd && P.sceneMap(S.lastBd)[row.dataset.sid]; if(s && window.CampBdPanel && window.CampBdPanel.openScene) window.CampBdPanel.openScene(s.n, s.id, scriptFor(pid)); };
+  box.ondblclick = (e) => { const row = e.target.closest(".sbRow"); if(!row) return; const s = S.lastBd && P.sceneMap(S.lastBd)[row.dataset.sid]; if(s && window.CampBdPanel && window.CampBdPanel.openScene) window.CampBdPanel.openScene(s.n, s.id); };
   box.ondragstart = (e) => { if(e.target.closest && e.target.closest(".sbRow")) e.preventDefault(); };
   if(!canEdit){ box.onpointerdown = null; return; }
   box.oncontextmenu = (e) => { const row = e.target.closest(".sbRow"); if(!row || e.target.closest("input, select, textarea")) return; const b = row.querySelector(".sbMore"); if(!b) return; e.preventDefault(); if(SBM.btn !== b) sbActMenu(pid, b); };
@@ -1559,8 +1530,8 @@ function castView(pl, bd, canEdit){
   </details>`;
 }
 // Set (or clear, when it's the automatic one) a character's type. Used by the Plan tab and the Board.
-function setCastType(pid, name, t, auto, scriptId){
-  const plan = planOf(pid, scriptId);
+function setCastType(pid, name, t, auto){
+  const plan = planOf(pid);
   if(auto === undefined && S.lastBd && S.lastScriptId === plan.scriptId){ const c = S.lastBd.cast.find((x) => x.name === name); if(c) auto = c.autoType; }
   plan.castType = (plan.castType || []).filter((c) => c.name !== name);
   if(t && t !== auto && P.CAST_TYPES.indexOf(t) >= 0) plan.castType.push({ name, t });
@@ -1623,7 +1594,7 @@ function locsView(pl, bd, canEdit){
 
 /* ---------- call sheets ---------- */
 function csView(pid, p, raw, pl, dates, scriptId){
-  const hub = H(), can = hub.canEdit(p), cs = raw && raw.callsheets;
+  const hub = H(), owner = hub.isOwner(p), cs = raw && raw.callsheets;
   const days = cs ? (Array.isArray(cs.days) ? cs.days : Object.values(cs.days || {})) : [];
   const err = S.csErr[pid];
   const when = cs && cs.at ? new Date(cs.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
@@ -1639,7 +1610,7 @@ function csView(pid, p, raw, pl, dates, scriptId){
     ${errBox}
     ${list || (err ? "" : `<p>None made yet.</p>`)}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      ${can ? `<button class="btn sm primary" type="button" data-a="cs">${days.length ? "Update call sheets" : "Make call sheets"}</button>` : `<span class="ctlRO">Only owners and editors can make call sheets.</span>`}
+      ${owner ? `<button class="btn sm primary" type="button" data-a="cs">${days.length ? "Update call sheets" : "Make call sheets"}</button>` : `<span class="ctlRO">Only the owner can make call sheets.</span>`}
       ${cs && cs.folderUrl ? `<a class="btn sm" href="${esc(cs.folderUrl)}" target="_blank" rel="noopener">Open folder in Drive ↗</a>` : ""}
     </div></div>`;
 }
@@ -1719,7 +1690,7 @@ function wire(box, pid, ctx){
         const v = (planOf(pid).versions || []).find((x) => x.id === a.dataset.id); if(!v) return;
         H().confirm("Restore \u201c" + v.name + "\u201d?", "The days, settings, scene statuses and days off go back to this version. The schedule as it is now is kept as an auto version, and Undo works too.", "Restore", false).then((ok) => {
           if(!ok) return;
-          update((plan) => { P.saveVersion(plan, "Before restoring " + v.name, meEmail(), Date.now(), true); P.restoreVersion(plan, v); });
+          update((plan) => { P.saveVersion(plan, "Before restoring " + v.name, meEmail(), Date.now(), true); P.restoreVersion(plan, v.id); });
           H().toast("Restored \u201c" + v.name + "\u201d.", "ok", 2200);
         });
         return;
@@ -1766,7 +1737,7 @@ function wire(box, pid, ctx){
       }
       if(k === "pop"){ window.open(location.pathname + "?pid=" + encodeURIComponent(pid) + "&tab=schedule&popout=1", "campProdPop", "popup=yes,width=1280,height=900"); return; }
       if(k === "reload"){ const id = ctx.scriptId || hub.scriptIds(p)[0]; loadScript(id, true); loadShots(id, true); return; }
-      if(k === "dismiss"){ delete S.notice[KEY(pid, ctx.scriptId)]; render(pid); return; }
+      if(k === "dismiss"){ delete S.notice[pid]; render(pid); return; }
       if(k === "unpick"){ S.pick = null; render(pid); return; }
       if(k === "dwhere"){ const i = Number(a.dataset.i), cur = planOf(pid).days[i]; const ui = window.CampUI;
         const ask = ui && ui.prompt ? ui.prompt("Day " + (i + 1) + " location\nWhere this day shoots, for its sunrise, sunset and weather. Leave it empty to use the shoot's location.", cur && cur.where ? cur.where.name : "") : Promise.resolve(window.prompt("Day " + (i + 1) + " location", cur && cur.where ? cur.where.name : ""));
@@ -1789,9 +1760,9 @@ function wire(box, pid, ctx){
         return;
       }
       if(k === "placeNew"){
-        const nk = KEY(pid, ctx.scriptId), n = S.notice[nk]; if(!n) return;
+        const n = S.notice[pid]; if(!n) return;
         update((plan) => { P.placeScenes(plan, n.added, ctx.bd); });
-        n.added = []; if(!n.removed.length) delete S.notice[nk];
+        n.added = []; if(!n.removed.length) delete S.notice[pid];
         return;
       }
     }
@@ -1801,7 +1772,6 @@ function wire(box, pid, ctx){
   box.querySelectorAll("details.setWrap").forEach((d) => { d.ontoggle = () => { if(S.view === "strips" || matchMedia("(max-width:760px)").matches) S.setOpen = d.open; }; });
   box.onchange = (e) => {
     const t = e.target;
-    if(t.dataset.s === "script"){ pickScript(pid, t.value); return; }
     if(S.view === "strips" && sbChange(e, pid, canEdit)) return;
     if(!canEdit) return;
     if(t.dataset.move){ moveScene(pid, t.dataset.move, Number(t.value), -1); S.pick = null; return; }
@@ -1828,6 +1798,7 @@ function wire(box, pid, ctx){
     if(t.dataset.s === "where"){ setWhere(pid, -1, t.value); return; }
     const k = t.dataset.s; if(!k) return;
     if(k === "days"){ const r = P.resizeDays(planOf(pid), Number(t.value)); confirmShrink(pid, r); return; }
+    if(k === "script"){ update((plan) => { plan.scriptId = t.value; }); return; }
     update((plan) => { plan.settings[k] = (k === "start" || k === "call") ? t.value : Number(t.value); });
   };
   const lcName = box.querySelector("#lcName"); if(lcName){ lcName.oninput = () => { if(S.locForm) S.locForm.name = lcName.value; }; lcName.onkeydown = (e) => { e.stopPropagation(); if(e.key === "Enter"){ e.preventDefault(); const ok = box.querySelector("[data-a=lcok]"); if(ok) ok.click(); } }; if(!lcName.value) lcName.focus({ preventScroll: true }); }
@@ -1861,8 +1832,8 @@ function wire(box, pid, ctx){
 }
 // Save a place for the shoot (day -1) or one day: looked up first, so sunrise and weather work on every device
 async function setWhere(pid, day, text){
-  text = String(text || "").trim(); const sid = scriptFor(pid);   // looking the place up takes a moment: save it to the plan it was typed on
-  const put = (w) => { const plan = planOf(pid, sid); if(day < 0){ if(w) plan.settings.where = w; else delete plan.settings.where; } else if(plan.days[day]){ if(w) plan.days[day].where = w; else delete plan.days[day].where; } save(pid, plan); rerender(); };
+  text = String(text || "").trim();
+  const put = (w) => { const plan = planOf(pid); if(day < 0){ if(w) plan.settings.where = w; else delete plan.settings.where; } else if(plan.days[day]){ if(w) plan.days[day].where = w; else delete plan.days[day].where; } save(pid, plan); rerender(); };
   if(!text){ put(null); return; }
   const g = await geocode(text);
   if(!g) H().toast("Couldn't find “" + text + "”. It's saved as typed, but sunrise and weather need a place that can be found (try adding the city).", "err", 5000);
@@ -1871,18 +1842,18 @@ async function setWhere(pid, day, text){
 }
 // For the Stripboard: move a scene to a day (or -1 = Unscheduled), in front of another scene or at the end.
 // Goes through moveScene, so it saves, joins undo and says what happened exactly like a drag on the Plan.
-function moveSceneBefore(pid, id, toDay, beforeId, scriptId){
+function moveSceneBefore(pid, id, toDay, beforeId){
   const hub = H(), p = hub && hub.project(pid);
   if(!p || !hub.canEdit(p) || !id) return false;
-  const plan = planOf(pid, scriptId);
+  const plan = planOf(pid);
   if(toDay >= 0 && !plan.days[toDay]) return false;
   let at = -1;
   if(toDay >= 0 && beforeId && beforeId !== id){ const list = plan.days[toDay].scenes.filter((x) => x !== id); at = list.indexOf(beforeId); }
-  moveScene(pid, id, toDay, at, scriptId);
+  moveScene(pid, id, toDay, at);
   return true;
 }
-function moveScene(pid, id, toDay, at, scriptId){
-  const { plan, from } = P.moveSceneIn(planOf(pid, scriptId), id, toDay, at);
+function moveScene(pid, id, toDay, at){
+  const { plan, from } = P.moveSceneIn(planOf(pid), id, toDay, at);
   save(pid, plan);
   // feedback: the strip flashes where it landed, the day lights up, and a line says what happened
   S.landed = { id, day: toDay }; clearTimeout(moveScene.t); moveScene.t = setTimeout(() => { S.landed = null; }, 900);
@@ -1905,8 +1876,8 @@ function autoPlan(pid, ctx, all){
   if(r.unplaced.length) H().toast(r.unplaced.length + " scene" + (r.unplaced.length === 1 ? " doesn't" : "s don't") + " fit in " + r.plan.settings.days + " days at these limits (" + P.fmtEighths(r.plan.settings.maxEighths) + " pages, " + r.plan.settings.maxHours + " hours a day, and days off). Add days or raise a limit.");
 }
 function confirmShrink(pid, r){
-  const sid = r.plan.scriptId, nk = KEY(pid, sid), from = pending && pending.pid === pid && pending.sid === sid ? undefined : storedPlan(pid, sid);
-  const go = () => { if(r.moved.length) S.notice[nk] = Object.assign({ added: [], removed: [] }, S.notice[nk] || {}, { moved: r.moved }); save(pid, r.plan, false, from); rerender(); };
+  const from = pending && pending.pid === pid ? undefined : storedPlan(pid);
+  const go = () => { if(r.moved.length) S.notice[pid] = Object.assign({ added: [], removed: [] }, S.notice[pid] || {}, { moved: r.moved }); save(pid, r.plan, false, from); rerender(); };
   if(!r.moved.length){ go(); return; }
   H().confirm("Remove shoot days?", r.moved.length + " scene" + (r.moved.length === 1 ? " goes" : "s go") + " back to Unscheduled.", "Remove days", true).then((ok) => { if(ok) go(); else rerender(); });
 }
@@ -1929,28 +1900,27 @@ document.addEventListener("keydown", (e) => {
 });
 // The Board reads and sets cast types through these (the plan is the one place they live)
 function castTypes(pid, scriptId){
-  const sid = scriptId || scriptFor(pid); if(!P.planAt(H().project(pid), sid)) return null;   // no plan yet for this script: nothing to set
-  const out = {}; (planOf(pid, sid).castType || []).forEach((c) => { out[c.name] = c.t; });
+  const p = H().project(pid); if(!p || !p.production) return null;          // no plan yet: nothing to set
+  if(scriptId && planOf(pid).scriptId && planOf(pid).scriptId !== scriptId) return null;   // the plan is for another script
+  const out = {}; (planOf(pid).castType || []).forEach((c) => { out[c.name] = c.t; });
   return out;
 }
 // Sync to Sheets, from the hub's bar (next to + Docs)
 function syncNow(pid, btn){
   const hub = H(), p = hub.project(pid); if(!p || S.busy[pid]) return;
-  const scriptId = scriptFor(pid);
+  const ids = hub.scriptIds(p), plan = planOf(pid), scriptId = (plan.scriptId && ids.indexOf(plan.scriptId) >= 0) ? plan.scriptId : ids[0];
   if(!scriptId){ hub.toast("Add a script to this project first.", "err"); return; }
   flush(); S.busy[pid] = "sync"; rerender();
   Promise.resolve(hub.syncSheets(pid, scriptId, btn)).finally(() => { delete S.busy[pid]; loadShots(scriptId, true); rerender(); });
 }
-const hasPlan = (pid) => !!P.planAt(H().project(pid), scriptFor(pid));
-const isStale = (pid) => !!P.callsheetsStale(P.planAt(H().project(pid), scriptFor(pid)));
+const isStale = (pid) => { const p = H().project(pid); return !!(p && P.callsheetsStale(p.production)); };
 // Each day's call / shoot / wrap times for Sync (null until the plan has been drawn for this project in this tab)
 // The enriched breakdown for a project's plan, as the Shoot plan draws it (reads the script if this tab hasn't yet)
-async function planBd(pid, sid){
-  const scriptId = sid || scriptFor(pid);
-  if(S.lastBd && S.lastBdPid === pid && S.lastScriptId === scriptId) return S.lastBd;
+async function planBd(pid){
+  if(S.lastBd && S.lastBdPid === pid) return S.lastBd;
   const hub = H(), p = hub.project(pid); if(!p) return null;
+  const ids = hub.scriptIds(p), plan = planOf(pid), scriptId = (plan.scriptId && ids.indexOf(plan.scriptId) >= 0) ? plan.scriptId : ids[0] || "";
   if(!scriptId) return null;
-  const plan = planOf(pid, scriptId);
   for(let i = 0; i < 120 && !(S.scripts[scriptId] && S.scripts[scriptId].doc && S.scripts[scriptId].state !== "loading"); i++){
     if(!S.scripts[scriptId] || S.scripts[scriptId].state === "error") await loadScript(scriptId);
     if(S.scripts[scriptId] && S.scripts[scriptId].state === "error") return null;
@@ -1966,10 +1936,10 @@ async function planBd(pid, sid){
   return withShotTimes(bdE, (S.shots[scriptId] && S.shots[scriptId].map) || {}, plan);
 }
 // Each day's timetable plus everything the Schedule sheet lays out, for Sync. Waits (a few seconds at most) for forecasts.
-async function timetable(pid, scriptId){
+async function timetable(pid){
   try{
-    const sid = scriptId || scriptFor(pid), bd = await planBd(pid, sid); if(!bd) return null;
-    const pl = planOf(pid, sid), byId = P.sceneMap(bd);
+    const bd = await planBd(pid); if(!bd) return null;
+    const pl = planOf(pid), byId = P.sceneMap(bd);
     const days = P.timetable(pl, byId);
     // start any forecasts not fetched yet, then give them a moment
     days.forEach((d, i) => weatherFor(P.whereOf(pl, i), d.date));
@@ -1984,9 +1954,8 @@ async function timetable(pid, scriptId){
     });
   }catch(_e){ return null; }
 }
-function focusScene(pid, id, scriptId){
+function focusScene(pid, id){
   if(!id) return;
-  if(scriptId) pickScript(pid, scriptId);
   const plan = planOf(pid), di = plan.days.findIndex((d) => d.scenes.indexOf(id) >= 0);
   SB.sec = "strips"; SB.q = ""; SB.ie = ""; SB.dn = ""; SB.cast = "";
   if(di >= 0 && SB.fold[pid]) SB.fold[pid][di] = false;
@@ -1994,5 +1963,5 @@ function focusScene(pid, id, scriptId){
   clearTimeout(focusScene.t); focusScene.t = setTimeout(() => { SB.landed = []; rerender(); }, 1400);
   rerender();
 }
-window.CampProdPanel = { withShotTimes, shotsFor, shotMinutes, focusScene, syncNow, isStale, render, setMode, csError, moveSceneBefore, planOf, scriptFor, hasPlan, timetable, undo: (pid) => stepHist(pid, true), reloadScript: (id) => loadScript(id, true), castTypes, setCastType: (pid, name, t, auto, scriptId) => setCastType(pid, name, t, auto, scriptId), CAST_TYPES: P.CAST_TYPES };
+window.CampProdPanel = { withShotTimes, shotsFor, shotMinutes, focusScene, syncNow, isStale, render, setMode, csError, moveSceneBefore, planOf, timetable, undo: (pid) => stepHist(pid, true), reloadScript: (id) => loadScript(id, true), castTypes, setCastType: (pid, name, t, auto) => setCastType(pid, name, t, auto), CAST_TYPES: P.CAST_TYPES };
 })();

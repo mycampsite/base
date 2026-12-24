@@ -42,9 +42,6 @@
     cache.set(w, r); return r;
   }
 
-  // For pasted PDFs: is this a word? (false until the dictionary has loaded)
-  window.CampSpell.known = function(w){ return !!typo && ok(w); };
-
   var WORD = /[A-Za-z][A-Za-z'’]*[A-Za-z]|[A-Za-z]/g;
   function skip(node){
     var el = node.parentElement;
