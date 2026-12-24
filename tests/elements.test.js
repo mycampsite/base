@@ -24,6 +24,80 @@ test("every category has an id, label and colour, and ids are unique", () => {
   ["cast", "background", "stunts", "vehicles", "props", "wardrobe", "makeup", "sfx", "vfx", "animals", "music", "sound", "setdress", "equipment"].forEach((id) => assert.ok(ids[id], id));
 });
 
+// ---------- the project's own categories ----------
+const CDOC = [["scene", "INT. SHED - DAY"], ["character", "ANA"], ["dialogue", "Now."], ["action", "ANA grabs her phone. A drone hovers."], ["scene", "EXT. FIELD - DAY"], ["action", "ANA runs. The drone lands."]];
+const withCats = (raw, fn) => { E.setCats(raw); try{ fn(); } finally{ E.setCats(null); } };
+const C1 = "c_drone1", RAW = { [C1]: { l: "Drones", c: "#0ca678", o: 15 }, props: { l: "Hand props", c: "#112233" }, sound: { h: 1 }, cast: { h: 1 } };
+const tagged = () => E.tag(E.tag({}, "l0", C1, "Drone", "drone"), "l4", C1, "Drone", "drone");
+
+test("categories: nothing stored gives Camp's own 23, in order, and setCats(null) puts them back", () => {
+  const was = E.CATS.map((c) => [c.id, c.label, c.color, c.short]);
+  assert.strictEqual(was.length, 23);
+  withCats(RAW, () => assert.notDeepStrictEqual(E.CATS.map((c) => c.id), was.map((x) => x[0])));
+  assert.deepStrictEqual(E.CATS.map((c) => [c.id, c.label, c.color, c.short]), was);
+});
+test("categories: your own sits where you put it; renames, colours and hiding apply; cast can't be hidden", () => withCats(RAW, () => {
+  assert.strictEqual(E.CATS[1].id, C1);
+  assert.strictEqual(E.CAT.props.label, "Hand props"); assert.strictEqual(E.CAT.props.color, "#112233");
+  assert.ok(!E.CATS.some((c) => c.id === "sound") && E.CAT.sound.hidden);
+  assert.ok(E.CATS.some((c) => c.id === "cast"));
+}));
+test("categories: tags in your own reach the sheets, the CSV, the plan's needs and the Sheets payload", () => withCats(RAW, () => {
+  const d = doc(CDOC), bd = B.analyze(d), st = tagged(), b = E.build(d, bd, st);
+  assert.deepStrictEqual(names(b, 1, C1), ["Drone"]); assert.deepStrictEqual(b.byCat[C1].length, 1); assert.deepStrictEqual(b.elements[C1 + "|drone"].scenes, [1, 2]);
+  assert.ok(/,Drones,/.test(E.csv(b).split("\n")[0]) && /Hand props/.test(E.csv(b)) && !/,Sound,/.test(E.csv(b)));
+  assert.deepStrictEqual(E.enrich(bd, b, st, {}).scenes[0].needs[C1], ["Drone"]);
+  const p = JSON.parse(JSON.stringify(E.sheetPayload(b)));
+  assert.deepStrictEqual(p.cats[1], [C1, "Drones", "#0ca678"]);
+  assert.deepStrictEqual(p.own, [{ id: C1, l: "Drones", d: 1, b: { sec: "2700", per: "item", rate: 0 } }]);
+  assert.ok(p.els.some((e) => e.c === C1 && e.n === "Drone"));
+}));
+test("categories: hiding keeps the tags, the plan and the budget; only what's shown changes", () => {
+  const d = doc(CDOC), bd = B.analyze(d), st = tagged();
+  withCats(Object.assign({}, RAW, { [C1]: { l: "Drones", h: 1 }, props: { h: 1 } }), () => {
+    const b = E.build(d, bd, st), v = E.view(b), p = E.sheetPayload(b);
+    assert.ok(b.elements[C1 + "|drone"] && !v.elements[C1 + "|drone"] && !v.scenes[0].els.props && b.scenes[0].els.props);
+    assert.strictEqual(v.totals.elements, Object.keys(v.elements).length); assert.strictEqual(v.scenes[0].count, Object.values(v.scenes[0].els).reduce((a, x) => a + x.length, 0));
+    assert.ok(!p.cats.some((c) => c[0] === "props") && p.els.some((e) => e.c === "props"));
+    assert.deepStrictEqual(E.enrich(bd, b, st, {}).scenes[0].flags, E.enrich(bd, E.build(d, bd, st), st, {}).scenes[0].flags);
+  });
+});
+test("categories: removing one takes it off everything but keeps its tags, renames and notes for when it's put back", () => {
+  const d = doc(CDOC), bd = B.analyze(d); let st = E.setNote(E.rename(tagged(), C1 + "|drone", C1, "Big drone"), C1 + "|big drone", "Licence needed");
+  withCats({ [C1]: { l: "Drones", x: 1 } }, () => {
+    const p = E.sheetPayload(E.build(d, bd, st)); assert.ok(!p.own && !p.els.some((e) => e.c === C1) && !p.cats.some((c) => c[0] === C1));
+    st = E.tag(st, "l0", "props", "Rope"); st = E.fromRemote(E.toRemote(st)); st = E.mergeStores(st, st);   // edits, sync and merging while it's away
+  });
+  withCats({ [C1]: { l: "Drones" } }, () => { const b = E.build(d, bd, st), e = b.elements[C1 + "|big drone"]; assert.ok(e && e.name === "Big drone" && e.note === "Licence needed" && e.scenes.length === 2); });
+});
+test("categories: a page that hasn't got the project's list yet never drops its tags", () => {
+  const st = E.fromRemote(E.toRemote(tagged())); assert.strictEqual(st.tags.l0[0].c, C1); assert.deepStrictEqual(E.diff(tagged(), st), {});
+  assert.strictEqual(E.fromRemote({ tags: { l0: { x: { c: "nonsense", n: "X" } } } }).tags, undefined);
+});
+test("categories: an element moves into your own category and back", () => withCats(RAW, () => {
+  const d = doc(CDOC), bd = B.analyze(d), st = E.rename({}, "props|phone", C1, "Phone");
+  assert.ok(names(E.build(d, bd, st), 1, C1).includes("Phone")); assert.ok(names(E.build(d, bd, E.rename(st, C1 + "|phone", "props", "Phone")), 1, "props").includes("Phone"));
+}));
+test("categories: anything malformed in the stored list is ignored", () => {
+  const l = E.catList({ props: { c: "red;}*{display:none", l: "   ", o: "5" }, c_abcd: { l: "" }, "c_x\"><b>": { l: "Bad" }, hello: { l: "Hi" }, c_fine1: { l: "Fine", c: 3, bs: "9999", bp: "z", br: -4 }, vfx: 7 });
+  assert.strictEqual(l.length, 24); const p = l.find((c) => c.id === "props"), f = l.find((c) => c.id === "c_fine1");
+  assert.strictEqual(p.color, "#7048e8"); assert.strictEqual(p.label, "Props"); assert.strictEqual(p.order, 50);
+  assert.deepStrictEqual(f.budget, { sec: "2700", per: "item", rate: 0 }); assert.strictEqual(f.color, "#868e96");
+});
+test("categories: a new one gets an unused colour; a name that's taken is refused, with why", () => {
+  const n = E.newCat({}, "  Drones "); assert.ok(/^c_[a-z0-9]{8}$/.test(n.id) && n.v.l === "Drones" && !E.CATS.some((c) => c.color === n.v.c) && n.v.o > 230);
+  assert.ok(/already/.test(E.newCat({}, "props").err)); assert.ok(/Put it back/.test(E.newCat({ [C1]: { l: "Drones", x: 1 } }, "drones").err)); assert.ok(/hidden/.test(E.newCat({ sound: { h: 1 } }, "Sound").err)); assert.ok(E.newCat({}, " ").err);
+});
+test("categories: moving stores one place; any order can be reached, however often things are moved", () => {
+  assert.deepStrictEqual(E.moveCat({}, "misc", "props"), { misc: 45 });
+  let raw = {}, want = E.catList(raw).map((c) => c.id), seed = 7; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
+  for(let i = 0; i < 600; i++){
+    const near = i > 300, id = near ? want[i % 2 ? 1 : 2] : want[rnd(23)], rest = want.filter((x) => x !== id), at = near ? 1 : rnd(23), o = E.moveCat(raw, id, rest[at] || "");
+    raw = JSON.parse(JSON.stringify(raw)); Object.keys(o).forEach((k) => { raw[k] = Object.assign({}, raw[k], { o: o[k] }); });
+    rest.splice(at, 0, id); want = rest; assert.deepStrictEqual(E.catList(raw).map((c) => c.id), want, "move " + i);
+  }
+});
+
 test("cast come from the breakdown, numbered in cast order", () => {
   const b = run([["scene", "INT. HOUSE - DAY"], ["character", "MUM"], ["dialogue", "Hi."], ["character", "JIMMY"], ["dialogue", "Yo."], ["scene", "INT. HALL - DAY"], ["character", "MUM"], ["dialogue", "Bye."]]);
   assert.deepStrictEqual(names(b, 1, "cast").sort(), ["JIMMY", "MUM"]);

@@ -11,5 +11,5 @@ window.__CampHub={project:()=>proj,canEdit:()=>true,isOwner:()=>true,scriptIds:(
    Object.keys(paths).forEach(p=>{ const ks=p.split("/"); let n=root; ks.slice(0,-1).forEach(k=>{ n=n[k]=n[k]||{}; }); if(paths[p]===null) delete n[ks[ks.length-1]]; else n[ks[ks.length-1]]=JSON.parse(JSON.stringify(paths[p])); }); },
  toast(){},prompt:async()=>"FARM",confirm:async()=>true,hasSheets:()=>true,createDocs(){},layoutChanged(){},syncState(){}};
 </script>
-<script src="../../production.js"></script><script src="../../breakdown.js"></script><script src="../../elements.js"></script><script src="../../bdpanel.js"></script>
+<script src="../../production.js"></script><script src="../../breakdown.js"></script><script src="../../elements.js"></script><script src="../../bdcats.js"></script><script src="../../bdpanel.js"></script>
 </body></html>

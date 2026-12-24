@@ -106,6 +106,14 @@ test("restoring everything puts the project back exactly as the backup has it", 
   assert.deepStrictEqual(core(await c.read()), then);
   assert.ok((await R.plan(backup, await c.read(), { when })).parts.filter((p) => p.how === "put").every((p) => p.state === "same"), "a second look finds nothing left to put back");
 });
+test("the project's own breakdown categories come back with the breakdown, and aren't counted as a script", async () => {
+  const c = camp(), names = { c_drone1: { l: "Drones", c: "#0ca678", o: 240, br: 120 }, sound: { h: 1 } }; c.db.projects.p1.breakdown["@cats"] = { names: copy(names) };
+  const backup = await c.file(); c.db.projects.p1.breakdown["@cats"].names = { c_drone1: { l: "Drones", c: "#0ca678", o: 240, x: 1 } };
+  const facts = part(await R.plan(backup, await c.read(), { when }), "breakdown").lines.join(" ");
+  assert.ok(/category changes?/.test(facts) && !/2 scripts/.test(facts), facts);
+  const out = await c.restore(backup, ["breakdown"]);
+  assert.deepStrictEqual(out.failed, []); assert.deepStrictEqual(c.db.projects.p1.breakdown["@cats"].names, names);
+});
 test("only what was ticked is written", async () => {
   const c = camp(), backup = await c.file(); carryOn(c);
   const was = copy(c.db), out = await c.restore(backup, ["layouts"]);

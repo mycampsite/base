@@ -49,7 +49,70 @@ const CATS = [
   { id: "labor",      label: "Additional labour",   color: "#f59f00", short: "Labour" },
   { id: "misc",       label: "Miscellaneous",       color: "#adb5bd", short: "Misc" }
 ];
-const CAT = {}; CATS.forEach(function (c) { CAT[c.id] = c; });
+// Those are Camp's own. Each project can rename, recolour, reorder and hide them, and add its own (Breakdown > Categories).
+//   CATS  = the categories to show, in the project's order        CAT = every category by id, hidden ones too
+// Both are filled in by setCats() with the project's choices, and stay the same objects, so everything that reads them follows.
+// The choices are kept beside the scripts' breakdowns, at projects/<pid>/breakdown/@cats/names/<category id>, one entry per category
+// holding only what differs. That spot needs no database rule of its own, and it is in every backup of the breakdown.
+//   l: name   c: colour   o: place in the order   h: 1 hidden (its tags and costs stay)   x: 1 removed (your own only; its tags stay)
+//   Your own only: nd: 1 not in the call sheets' day needs · nb: 1 not in the budget · bs: budget area · bp: item|scene|day|once · br: rate
+// ⚠ Hiding or removing never touches a tag. A removed category's tags wait in the store and are back when it is put back.
+const CATS_AT = "@cats";
+const BASE = CATS.slice(), BASE_ID = {}; BASE.forEach(function (c, i) { c.order = (i + 1) * 10; BASE_ID[c.id] = c; });
+const OWN_ID_ = /^c_[a-z0-9]{4,12}$/;
+const BUDGET_AREAS = [["2200", "Camera, lighting & sound gear"], ["2300", "Makeup & hair"], ["2310", "Wardrobe"], ["2320", "Props"], ["2330", "Set dressing"], ["2340", "Art department"], ["2400", "Locations"], ["2500", "Transport"], ["2600", "Catering"], ["2700", "Safety & special requirements"], ["2800", "Insurance & admin"], ["4200", "Post costs"]];
+const BUDGET_PER = [["item", "for each item"], ["scene", "for each scene"], ["day", "for each shoot day"], ["once", "once"]];
+const OWN_COLORS_ = ["#0ca678", "#e8590c", "#9c36b5", "#1971c2", "#c92a2a", "#66a80f", "#f08c00", "#0b7285", "#a61e4d", "#6741d9"];
+const CAT = {};
+let CAT_ALL = [];   // every category including hidden and removed, in order: what the Categories box lists
+function isCat(id) { return !!BASE_ID[id] || OWN_ID_.test(String(id)); }   // one Camp could know, even before the project's list has arrived
+function catLabel(s) { return clean(s).replace(/^[=+\-@\s]+/, "").slice(0, 32); }   // (a leading = would be a formula in the Sheets)
+// Everything about the project's categories from what's stored. Anything malformed falls back to Camp's own.
+function catList(raw) {
+  raw = raw && typeof raw === "object" ? raw : {};
+  const colour = function (c, d) { return /^#[0-9a-f]{6}$/i.test(String(c || "")) ? String(c).toLowerCase() : d; };
+  const out = BASE.map(function (b) {
+    const r = raw[b.id] && typeof raw[b.id] === "object" ? raw[b.id] : {}, l = catLabel(r.l);
+    return { id: b.id, label: l || b.label, color: colour(r.c, b.color), short: l || b.short, order: Number.isFinite(r.o) ? r.o : b.order,
+      moved: Number.isFinite(r.o), hidden: b.id !== "cast" && !!r.h, own: false, changed: !!(l && l !== b.label) || colour(r.c, b.color) !== b.color };
+  });
+  Object.keys(raw).forEach(function (id) {
+    const r = raw[id], l = r && typeof r === "object" ? catLabel(r.l) : "";
+    if (!OWN_ID_.test(id) || !l) return;
+    out.push({ id: id, label: l, color: colour(r.c, "#868e96"), short: l, order: Number.isFinite(r.o) ? r.o : 1000, moved: Number.isFinite(r.o) && r.o < BASE[BASE.length - 1].order, hidden: !!r.h, removed: !!r.x, own: true, needs: !r.nd,
+      budget: r.nb ? null : { sec: BUDGET_AREAS.some(function (a) { return a[0] === String(r.bs); }) ? String(r.bs) : "2700", per: BUDGET_PER.some(function (a) { return a[0] === r.bp; }) ? r.bp : "item", rate: Number(r.br) > 0 ? Math.min(1e6, Number(r.br)) : 0 } });
+  });
+  return out.sort(function (a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); });
+}
+// raw = what's stored for the project now open (nothing = Camp's own list)
+function setCats(raw) {
+  CAT_ALL = catList(raw);
+  CATS.length = 0; Object.keys(CAT).forEach(function (k) { delete CAT[k]; });
+  CAT_ALL.forEach(function (c) { if (c.removed) return; CAT[c.id] = c; if (!c.hidden) CATS.push(c); });
+}
+setCats(null);
+function allCats() { return CAT_ALL.slice(); }
+function newCatId() { let s = ""; while (s.length < 8) s += Math.floor(Math.random() * 36).toString(36); return "c_" + s; }
+// What to store for a new category of your own. { id, v } or { err }: a name that is taken says by what
+function newCat(raw, label) {
+  const l = catLabel(label), all = catList(raw), same = all.filter(function (c) { return c.label.toLowerCase() === l.toLowerCase(); })[0];
+  if (!l) return { err: "Type a name first." };
+  if (same) return { err: same.removed ? "You removed a category called " + same.label + ". Put it back instead." : same.hidden ? same.label + " is hidden. Show it instead." : "There's already a category called " + same.label + ".", same: same };
+  if (all.filter(function (c) { return c.own; }).length >= 40) return { err: "That's the most categories a project can have." };
+  const used = all.map(function (c) { return c.color; });
+  return { id: newCatId(), v: { l: l, c: OWN_COLORS_.filter(function (c) { return used.indexOf(c) < 0; })[0] || OWN_COLORS_[all.length % OWN_COLORS_.length], o: Math.floor(all[all.length - 1].order) + 10 } };
+}
+// The places in the order to store so that id sits just before beforeId ("" = last): normally one, all of them if two have run together
+function moveCat(raw, id, beforeId) {
+  const all = catList(raw).filter(function (c) { return !c.removed; }), l = all.filter(function (c) { return c.id !== id; }), out = {};
+  let i = beforeId ? l.map(function (c) { return c.id; }).indexOf(beforeId) : l.length; if (i < 0) i = l.length;
+  if (all[i] && all[i].id === id) return out;   // already there
+  const a = i > 0 ? l[i - 1].order : null, b = i < l.length ? l[i].order : null;
+  const o = a === null ? (b === null ? 10 : b - 10) : b === null ? a + 10 : (a + b) / 2;
+  if ((a === null || o - a > 1e-6) && (b === null || b - o > 1e-6)) { out[id] = o; return out; }
+  l.map(function (c) { return c.id; }).slice(0, i).concat([id], l.slice(i).map(function (c) { return c.id; })).forEach(function (x, n) { out[x] = (n + 1) * 10; });
+  return out;
+}
 
 // ---------- Text helpers ----------
 function runsText(runs) { return Array.isArray(runs) ? runs.map(function (r) { return String((r && r.t) || ""); }).join("") : ""; }
@@ -838,7 +901,7 @@ function build(doc, bd, store) {
         put(e, [m[0]], "auto");
       });
     })();
-    (tags[sk] || []).forEach(function (t) { if (!t || !CAT[t.c] || !clean(t.n)) return; put(touch(key(t.c, t.n), t.c, t.c === "cast" ? clean(t.n).toUpperCase() : clean(t.n).charAt(0).toUpperCase() + clean(t.n).slice(1), s.n, s.eighths, false, "tagged"), Array.isArray(t.q) && t.q.length ? t.q : [clean(t.n)], "hand"); });
+    (tags[sk] || []).forEach(function (t) { if (!t || !isCat(t.c) || !clean(t.n)) return; put(touch(key(t.c, t.n), t.c, t.c === "cast" ? clean(t.n).toUpperCase() : clean(t.n).charAt(0).toUpperCase() + clean(t.n).slice(1), s.n, s.eighths, false, "tagged"), Array.isArray(t.q) && t.q.length ? t.q : [clean(t.n)], "hand"); });
     Object.keys(per).forEach(function (c) { per[c].sort(function (a, b) { return c === "cast" ? ((els[a].no || 999) - (els[b].no || 999)) : els[a].name.localeCompare(els[b].name); }); });
     const d = days[i] || {};
     const estAuto = estimate(s);
@@ -904,7 +967,7 @@ function build(doc, bd, store) {
 
   // Elements in a category, most-used first (cast by cast number)
   const byCat = {};
-  CATS.forEach(function (c) { byCat[c.id] = []; });
+  Object.keys(CAT).forEach(function (c) { byCat[c] = []; });
   Object.keys(els).forEach(function (k) { const e = els[k]; e.scenes.sort(function (a, b) { return a - b; }); byCat[e.cat].push(k); });
   // Hero props: written in CAPS, or handled in three or more scenes — they need doubles and continuity care
   Object.keys(els).forEach(function (k) {
@@ -926,10 +989,20 @@ function build(doc, bd, store) {
   // the script's character name -> its ID number, for the Sheets (Budget, Day Out of Days, call sheets)
   const castNos = {};
   (bd.cast || []).forEach(function (c) { const k0 = key("cast", c.name), e = els[resolve(alias, k0)]; const n = (e && e.cat === "cast" && e.no) || castNo[k0]; if (n) castNos[c.name] = n; });
-  return { cats: CATS, scenes: scenes, elements: els, byCat: byCat, castNos: castNos, nos: scenes.map(function (s) { return s.sno; }),
+  return { cats: CATS.slice(), own: CAT_ALL.filter(function (c) { return c.own && !c.removed; }), scenes: scenes, elements: els, byCat: byCat, castNos: castNos, nos: scenes.map(function (s) { return s.sno; }),
     totals: { scenes: scenes.length, elements: Object.keys(els).length, eighths: scenes.reduce(function (a, s) { return a + (s.eighths || 0); }, 0), est: scenes.reduce(function (a, s) { return a + s.est; }, 0) } };
 }
 
+// The same breakdown without the hidden categories: what the screens draw. Scheduling and the budget use the full one, so hiding a
+// category never changes a shoot day or a cost.
+function view(b) {
+  const hid = {}; Object.keys(CAT).forEach(function (c) { if (CAT[c].hidden) hid[c] = 1; });
+  if (!Object.keys(hid).length) return b;
+  const pick = function (o, ok) { const out = {}; Object.keys(o).forEach(function (k) { if (ok(k)) out[k] = o[k]; }); return out; };
+  const els = pick(b.elements, function (k) { return !hid[b.elements[k].cat]; });
+  return Object.assign({}, b, { elements: els, byCat: pick(b.byCat, function (c) { return !hid[c]; }), totals: Object.assign({}, b.totals, { elements: Object.keys(els).length }),
+    scenes: b.scenes.map(function (s) { const e = pick(s.els, function (c) { return !hid[c]; }); return Object.assign({}, s, { els: e, count: Object.keys(e).reduce(function (a, c) { return a + e[c].length; }, 0) }); }) });
+}
 
 // ---------- Feed the breakdown into scheduling (the element sheets are the one source of truth) ----------
 // Returns a copy of the script analysis (breakdown.js) where each scene's cast and flags follow the elements,
@@ -995,14 +1068,18 @@ function sheetPayload(model) {
     const x = model.elements[k];
     els.push({ c: x.cat, n: x.name, sc: x.scenes.slice(), note: x.note || "", h: x.hero ? 1 : 0 });
   });
-  return { v: 1, cats: model.cats.map(function (c) { return [c.id, c.label, c.color]; }), scenes: scenes, els: els };
+  // cats: the ones shown, in the project's order (hidden ones still have their elements above, because the budget counts them)
+  // own: the project's own categories, with what each does in the call sheets' day needs and the budget
+  const out = { v: 1, cats: model.cats.map(function (c) { return [c.id, c.label, c.color]; }), scenes: scenes, els: els };
+  if (model.own && model.own.length) out.own = model.own.map(function (c) { return { id: c.id, l: c.label, d: c.needs ? 1 : 0, b: c.budget }; });
+  return out;
 }
 
 // ---------- Store edits (pure: each returns a new store) ----------
 function copy(st) { return JSON.parse(JSON.stringify(st && typeof st === "object" ? st : {})); }
 function tag(st, sk, cat, name, quote) {
   st = copy(st); name = clean(name).slice(0, 60);
-  if (!CAT[cat] || !name) return st;
+  if (!isCat(cat) || !name) return st;
   const k = key(cat, name), q = clean(quote).slice(0, 80);
   st.tags = st.tags || {}; const list = st.tags[sk] = st.tags[sk] || [];
   let t = null;
@@ -1029,7 +1106,7 @@ function undrop(st, k) { st = copy(st); st.drop = (st.drop || []).filter(functio
 // Rename and/or move to another category. Renaming onto an existing element merges them.
 function rename(st, k, cat, name) {
   st = copy(st); name = clean(name).slice(0, 60);
-  if (!CAT[cat] || !name) return st;
+  if (!isCat(cat) || !name) return st;
   const to = key(cat, name);
   st.alias = st.alias || {}; st.names = st.names || {};
   if (to !== k) {
@@ -1119,7 +1196,7 @@ function toRemote(st) {
   const out = {};
   Object.keys(st.tags || {}).forEach(function (sk) {
     (st.tags[sk] || []).forEach(function (t) {
-      if (!t || !CAT[t.c] || !clean(t.n)) return;
+      if (!t || !isCat(t.c) || !clean(t.n)) return;
       const v = { c: t.c, n: clean(t.n).slice(0, 60) };
       if (Array.isArray(t.q) && t.q.length) v.q = t.q.slice(0, 6).map(function (x) { return String(x).slice(0, 80); });
       ((out.tags = out.tags || {})[encKey(sk)] = out.tags[encKey(sk)] || {})[encKey(key(t.c, t.n))] = v;
@@ -1138,7 +1215,7 @@ function fromRemote(r) {
   const obj = function (x) { return x && typeof x === "object" ? x : {}; };
   Object.keys(obj(r.tags)).forEach(function (sk) {
     const list = Object.keys(obj(r.tags[sk])).map(function (ek) {
-      const t = obj(r.tags[sk][ek]); if (!CAT[t.c] || !clean(t.n)) return null;
+      const t = obj(r.tags[sk][ek]); if (!isCat(t.c) || !clean(t.n)) return null;
       const v = { c: t.c, n: clean(t.n) };
       const q = Array.isArray(t.q) ? t.q : Object.keys(obj(t.q)).map(function (i) { return t.q[i]; });   // Firebase can return arrays as objects
       if (q.length) v.q = q.map(String);
@@ -1443,7 +1520,7 @@ function continuity(doc, bd, b) {
   return found.sort(function (a, c) { return rank[a.sev] - rank[c.sev] || (parseInt(a.scenes[0], 10) || 0) - (parseInt(c.scenes[0], 10) || 0); });
 }
 
-const api = { CATS: CATS, continuity: continuity, CAT: CAT, build: build, enrich: enrich, sheetPayload: sheetPayload, suggestScene: suggestScene, sceneTexts: sceneTexts, storyDays: storyDays, estimate: estimate,
+const api = { CATS: CATS, CATS_AT: CATS_AT, BUDGET_AREAS: BUDGET_AREAS, BUDGET_PER: BUDGET_PER, isCat: isCat, setCats: setCats, allCats: allCats, catList: catList, newCat: newCat, moveCat: moveCat, view: view, continuity: continuity, CAT: CAT, build: build, enrich: enrich, sheetPayload: sheetPayload, suggestScene: suggestScene, sceneTexts: sceneTexts, storyDays: storyDays, estimate: estimate,
   key: key, norm: norm, display: display, sceneKey: sceneKey, resolve: resolve,
   tag: tag, untag: untag, drop: dropEl, undrop: undrop, rename: rename, merge: merge, unmerge: unmerge, setNote: setNote, setHero: setHero, setCastNo: setCastNo, clearCastNos: clearCastNos, setScene: setScene,
   report: report, csv: csv, fmtEighths: fmtEighths, sceneNos: sceneNos, sceneNo: sceneNo,

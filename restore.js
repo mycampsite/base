@@ -136,7 +136,10 @@ const FACTS = {
     const days = list(p.days);
     return count(days.length, "shoot day") + " with " + count(days.reduce((t, d) => t + list(d && d.scenes).length, 0), "scene") + " placed" + (p.updatedAt ? ", last changed " + when(p.updatedAt) : "");
   },
-  breakdown(p){ const k = Object.keys(p || {}); return k.length ? count(k.reduce((t, sid) => t + size(flat(p[sid])), 0), "breakdown entry", "breakdown entries") + (k.length > 1 ? " across " + k.length + " scripts" : "") : "no breakdown"; },
+  // "@cats" is the project's own categories (elements.js setCats), kept beside the scripts' breakdowns and put back with them
+  breakdown(p){ const k = Object.keys(p || {}).filter((sid) => sid !== "@cats"), cats = size(((p || {})["@cats"] || {}).names);
+    const t = k.length ? count(k.reduce((t, sid) => t + size(flat(p[sid])), 0), "breakdown entry", "breakdown entries") + (k.length > 1 ? " across " + k.length + " scripts" : "") : cats ? "" : "no breakdown";
+    return [t, cats ? count(cats, "category change") : ""].filter(Boolean).join(" and "); },
   layouts(p){ return size(p) ? count(size(p), "layout") : "no layouts"; },
   calendar(p){ return size(p) ? count(size(p), "calendar entry", "calendar entries") : "no calendar entries"; }
 };
@@ -150,8 +153,10 @@ const EFFECT = {
   },
   breakdown(b, n){
     const d = { back: [], gone: [], changed: [] };
-    new Set(Object.keys(b || {}).concat(Object.keys(n || {}))).forEach((sid) => { const x = delta(flat((b || {})[sid]), flat((n || {})[sid])); d.back.push(...x.back); d.gone.push(...x.gone); d.changed.push(...x.changed); });
-    return effect(d, "breakdown entry", "breakdown entries");
+    new Set(Object.keys(b || {}).concat(Object.keys(n || {}))).forEach((sid) => { if(sid === "@cats") return; const x = delta(flat((b || {})[sid]), flat((n || {})[sid])); d.back.push(...x.back); d.gone.push(...x.gone); d.changed.push(...x.changed); });
+    const cats = (p) => ((p || {})["@cats"] || {}).names || {};
+    const c = effect(delta(cats(b), cats(n)), "category change", "category changes", (id) => String((cats(b)[id] || cats(n)[id] || {}).l || ""));
+    return [effect(d, "breakdown entry", "breakdown entries"), c && "Categories: " + c.charAt(0).toLowerCase() + c.slice(1)].filter(Boolean).join(" ");
   },
   layouts(b, n){ return effect(delta(b, n), "layout", "layouts", (id) => String((((b || {})[id] || (n || {})[id]) || {}).name || "")); },
   calendar(b, n){ return effect(delta(b, n), "calendar entry", "calendar entries", (id) => { const e = ((b || {})[id] || (n || {})[id]) || {}; return String(e.title || "") + (e.d ? " on " + e.d : ""); }); }

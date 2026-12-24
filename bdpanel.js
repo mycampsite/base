@@ -19,6 +19,8 @@ const VIEW_KEY = "Camp_BD_VIEW_V1", NOTE_KEY = "Camp_BD_NOTE_V1";
    project, so it arrives live as project.breakdown. This device keeps:
      Camp_BD_V1_<sid>          a copy of the store (the editor reads it to colour tags)
      Camp_BD_PENDING_V1_<sid>  tags made in the editor, waiting for the hub to upload them
+     Camp_BD_CATS_V1_<sid>     the project's own categories, for the editor (see useCats)
+     Camp_BD_NEWCATS_V1_<sid>  categories made in the editor, waiting for the hub to share them
      Camp_BD_UNSYNCED_V1_<sid> "1" when this device has edits the team doesn't (made offline, before sync
                                existed, or while the database refused them); they're merged in, never dropped */
 const local = {
@@ -494,8 +496,41 @@ function push(pid, sid, paths){
     done();
   });
 }
+/* ---------- the project's categories (elements.js setCats; the Categories box is bdcats.js) ---------- */
+const NEWCATS = "Camp_BD_NEWCATS_V1_";
+const catsSent = {};
+function newCatsOf(sid){ try{ const v = JSON.parse(lsGet(NEWCATS + sid) || "{}"); return v && typeof v === "object" ? v : {}; }catch(_e){ return {}; } }
+function writeCats(pid, paths){
+  const hub = H(); if(!hub.writeBreakdown) return Promise.resolve(false);
+  return Promise.resolve().then(() => hub.writeBreakdown(pid, E.CATS_AT, paths)).then(() => { rerender(); return true; }).catch((err) => {
+    hub.toast("The categories couldn't be saved, so nothing changed: " + String((err && (err.code || err.message)) || err), "err", 5000); rerender(); return false; });
+}
+// The team's list, plus any made in the editor that are still on their way there
+function catsRaw(pid){
+  const p = H().project(pid), at = p && p.breakdown && p.breakdown[E.CATS_AT], raw = (at && at.names) || null;
+  if(!p || !H().scriptIds) return raw;
+  let out = raw;
+  H().scriptIds(p).forEach((sid) => { const n = newCatsOf(sid); Object.keys(n).forEach((id) => { if(n[id] && n[id].pid === pid && !(raw && raw[id])) out = Object.assign({}, out, { [id]: n[id].v }); }); });
+  return out;
+}
+// Switch to this project's categories: called before anything is read or drawn for it
+function useCats(pid){
+  const hub = H(), p = hub.project(pid); if(!p) return;
+  const raw = catsRaw(pid), j = JSON.stringify(raw);
+  if(j !== S.catsJ){ S.catsJ = j; E.setCats(raw); S.model = null; }
+  if(!hub.scriptIds) return;
+  const team = (p.breakdown && p.breakdown[E.CATS_AT] && p.breakdown[E.CATS_AT].names) || {};
+  hub.scriptIds(p).forEach((sid) => {
+    if(raw ? lsGet("Camp_BD_CATS_V1_" + sid) !== j : lsGet("Camp_BD_CATS_V1_" + sid) != null) try{ if(raw) localStorage.setItem("Camp_BD_CATS_V1_" + sid, j); else localStorage.removeItem("Camp_BD_CATS_V1_" + sid); }catch(_e){}
+    const n = newCatsOf(sid), ids = Object.keys(n); if(!ids.length) return;
+    const left = ids.filter((id) => !team[id]);
+    if(left.length !== ids.length){ const keep = {}; left.forEach((id) => { keep[id] = n[id]; }); try{ if(left.length) localStorage.setItem(NEWCATS + sid, JSON.stringify(keep)); else localStorage.removeItem(NEWCATS + sid); }catch(_e){} }
+    if(hub.canEdit(p) && hub.writeBreakdown) left.forEach((id) => { if(!n[id] || n[id].pid !== pid || catsSent[id]) return; catsSent[id] = 1; writeCats(pid, { ["names/" + id]: n[id].v }); });   // refused: kept here, tried again when the page is next opened
+  });
+}
 // Each draw: take in the team's copy, add anything this device hasn't shared yet, upload the difference
 function sync(pid, sid, p, can){
+  useCats(pid);
   const hub = H(), k = SKEY(pid, sid);
   if(!hub.writeBreakdown){ S.share[k] = "off"; return; }
   if(S.share[k] === "denied") return;                                   // keep working on this device's copy
@@ -524,8 +559,8 @@ function sync(pid, sid, p, can){
 function modelFor(pid, sid, sc, p){
   const opts = planOpts(p), akey = JSON.stringify(opts);
   if(sc.doc && (!sc.bd || sc.akey !== akey)){ sc.bd = B.analyze(sc.doc, opts); sc.akey = akey; S.model = null; }
-  const st = storeOf(pid, sid), mk = SKEY(pid, sid) + "|" + sc.akey + "|" + (sc.modified || "");
-  if(!S.model || S.modelKey !== mk){ S.model = E.build(sc.doc, sc.bd, st); S.modelKey = mk; try{ S.model.cont = E.continuity(sc.doc, sc.bd, S.model); }catch(_e){ S.model.cont = []; } S.model.cond = {}; S.model.cont.forEach((f) => { if(f.elKey) S.model.cond[f.elKey] = f; }); }
+  const st = storeOf(pid, sid), mk = SKEY(pid, sid) + "|" + sc.akey + "|" + (sc.modified || "") + "|" + (S.catsJ || "");
+  if(!S.model || S.modelKey !== mk){ S.model = E.view(E.build(sc.doc, sc.bd, st)); S.modelKey = mk; try{ S.model.cont = E.continuity(sc.doc, sc.bd, S.model); }catch(_e){ S.model.cont = []; } S.model.cond = {}; S.model.cont.forEach((f) => { if(f.elKey) S.model.cond[f.elKey] = f; }); }
   return S.model;
 }
 // Every edit goes through here: apply it, remember it for undo, save it, rebuild
@@ -557,9 +592,9 @@ function enriched(pid, sid, p, doc, bd, modified, opts){
     if(!doc || !bd || !p || !sid) return bd;
     sync(pid, sid, p, H().canEdit(p));
     const st = storeOf(pid, sid), sj = JSON.stringify(st), c = EN[sid];
-    if(c && c.bd === bd && c.sj === sj && c.mod === modified) return c.out;
+    if(c && c.bd === bd && c.sj === sj && c.mod === modified && c.cj === S.catsJ) return c.out;
     const model = E.build(doc, bd, st), out = E.enrich(bd, model, st, opts);
-    EN[sid] = { bd, sj, mod: modified, out };
+    EN[sid] = { bd, sj, mod: modified, cj: S.catsJ, out };
     return out;
   }catch(_e){ return bd; }
 }
@@ -605,9 +640,13 @@ function pickPaint(){
   }catch(_e){}
 }
 function pickClear(){ S.pick = null; try{ if(window.CSS && CSS.highlights) CSS.highlights.delete("bdpick"); }catch(_e){} }
-// Dropdown order: the rarely-used categories go last (the Breakdown sheet order itself is unchanged)
+// Dropdown order: your own just after the everyday ones, the rarely-used ones last. Once someone has set an order, that order.
 const MENU_LAST_ = ["stunts", "mfx", "animals", "wrangler", "greenery", "weapons", "music", "sound", "sfx"];
-const MENU_CATS = E.CATS.filter((c) => MENU_LAST_.indexOf(c.id) < 0).concat(MENU_LAST_.map((id) => E.CAT[id]).filter(Boolean));
+function menuCats(){
+  if(E.CATS.some((c) => c.moved)) return E.CATS.slice();
+  return E.CATS.filter((c) => MENU_LAST_.indexOf(c.id) < 0).concat(MENU_LAST_.map((id) => E.CATS.find((c) => c.id === id)).filter(Boolean));
+}
+const shownCat = (id) => E.CATS.some((c) => c.id === id);
 function render(pid){
   const box = document.getElementById("bdctl"); if(!box) return;
   const ae = document.activeElement;
@@ -678,6 +717,7 @@ function draw(pid){
     ${shareChip(S.share[SKEY(pid, sid)], can)}`;
   const acts = `<div class="bdActs">${scriptSel}
     ${S.lock ? "" : `<div class="seg" role="tablist">${[["sheets", "Sheets"], ["elements", "Elements"], ["reports", "Reports"]].map(([v, n]) => `<button type="button" role="tab" class="${S.view === v ? "on" : ""}" data-a="view" data-v="${v}" aria-selected="${S.view === v}">${n}</button>`).join("")}</div>`}
+    ${can && !S.lock && H().writeBreakdown && window.CampBdCats ? `<button class="btn sm" type="button" data-a="cats" title="Add your own categories, and rename, recolour, reorder or hide any of them">Categories…</button>` : ""}
     ${can && !S.lock ? `<button class="btn sm" type="button" data-a="reset" title="Clear the hand tagging and re-tag from the script (with a backup)">Reset tags…</button>` : ""}
     ${can && !S.lock ? `<span class="seg"><button type="button" data-a="undo" title="Undo"${hh.undo.length ? "" : " disabled"}>↶</button><button type="button" data-a="redo" title="Redo"${hh.redo.length ? "" : " disabled"}>↷</button></span>` : ""}
     </div>`;
@@ -751,9 +791,9 @@ function sheetsView(b, can){
       ${rows ? `<table class="ct"><thead><tr><th class="c-no">${isCast ? "ID" : ""}</th><th class="c-nm">${isCast ? "Character" : "Element"}</th><th class="c-q">${isCast ? "" : "Qty"}</th><th class="c-nt">Notes</th><th class="c-sc" title="How many scenes it's in">Sc</th><th class="c-h" title="Hero">★</th><th class="c-x"></th></tr></thead><tbody>${rows}</tbody></table>` : `<div class="none">No ${esc(c.short.toLowerCase())} in this scene</div>`}${addRow}</div>`;
   };
   const dis = can ? "" : " disabled";
-  const qc = E.CAT[S.qCat] ? S.qCat : "props";
+  const qc = shownCat(S.qCat) ? S.qCat : shownCat("props") ? "props" : (E.CATS.find((c) => c.id !== "cast") || E.CATS[0]).id;
   const allNames = Object.keys(b.elements).filter((k) => !(s.els[b.elements[k].cat] || []).includes(k)).map((k) => `<option value="${esc(b.elements[k].name)}" label="${esc(E.CAT[b.elements[k].cat].short)}">`).join("");
-  const quick = can ? `<div class="qAdd"><select id="bdQCat" aria-label="Category" style="--cc:${E.CAT[qc].color}">${MENU_CATS.map((c) => `<option value="${c.id}"${c.id === qc ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</select>
+  const quick = can ? `<div class="qAdd"><select id="bdQCat" aria-label="Category" style="--cc:${E.CAT[qc].color}">${menuCats().map((c) => `<option value="${c.id}"${c.id === qc ? " selected" : ""}>${esc(c.label)}</option>`).join("")}${H().writeBreakdown && window.CampBdCats ? `<option value="__new">+ New category…</option>` : ""}</select>
       <input type="text" id="bdQuick" list="bdQL" maxlength="60" placeholder="Add an element to this scene… (type a name, Enter)" autocomplete="off" aria-label="Add an element"><datalist id="bdQL">${allNames}</datalist>
       <button class="btn sm primary" type="button" data-a="qadd" data-sk="${esc(s.key)}">Add</button><button class="btn sm" type="button" data-a="qrem" data-sk="${esc(s.key)}" title="Highlight words in the scene text, then Remove to take their tag off this scene">Remove</button></div>` : "";
   const cats = E.CATS.map(catBox).join("");
@@ -930,6 +970,7 @@ const CAT_ICON = {
   equipment: '<path d="M14 6a4 4 0 0 0 5 5l-9 9a2 2 0 0 1-3-3l9-9a4 4 0 0 1-2-2z"/>',
   security: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
   labor: '<path d="M4 15a8 8 0 0 1 16 0v2H4z"/><path d="M10 7V5h4v2M3 17h18"/>',
+  own: '<path d="M20.5 13.4l-7.1 7.1a2 2 0 0 1-2.8 0L3.5 13.4V3.5h9.9l7.1 7.1a2 2 0 0 1 0 2.8z"/><circle cx="8.3" cy="8.3" r="1.4"/>',
   misc: '<circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>'
 };
 /* A category dropdown that shows each category's colour and icon (#bdQCat, #edCat). The real <select> stays
@@ -978,10 +1019,11 @@ function cpEnhance(box){
     b.addEventListener("keydown", (e) => { if(!CPM.el && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ")){ e.preventDefault(); e.stopPropagation(); cpOpen(b, sel); } });
   });
 }
-const catIcon = (id) => `<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CAT_ICON[id] || CAT_ICON.misc}</svg>`;
+const catIcon = (id) => `<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CAT_ICON[id] || (/^c_/.test(id) ? CAT_ICON.own : CAT_ICON.misc)}</svg>`;
 
 /* ---------- elements manager ---------- */
 function elementsView(b, can){
+  if(S.cat !== "all" && !shownCat(S.cat)) S.cat = "all";
   const q = S.q.trim().toLowerCase();
   const keys = Object.keys(b.elements).filter((k) => { const e = b.elements[k]; return (S.cat === "all" || e.cat === S.cat) && (!q || e.name.toLowerCase().indexOf(q) >= 0 || e.note.toLowerCase().indexOf(q) >= 0); });
   const counts = {}; Object.keys(b.elements).forEach((k) => { const c = b.elements[k].cat; counts[c] = (counts[c] || 0) + 1; });
@@ -997,7 +1039,7 @@ function elementsView(b, can){
     const form = S.edit === k && can ? `<tr><td colspan="${grouped ? 4 : 5}"><div class="edForm">
         ${e.cat === "cast" ? `<label>ID no.<input type="number" id="edNo" min="1" max="999" step="1" value="${e.no || ""}" style="width:64px" title="Taken? The two swap numbers. Leave empty for the script order"></label>` : ""}
         <label>Name<input type="text" id="edName" maxlength="60" value="${esc(e.name)}"></label>
-        <label>Category<select id="edCat">${MENU_CATS.map((x) => `<option value="${x.id}"${x.id === e.cat ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select></label>
+        <label>Category<select id="edCat">${menuCats().map((x) => `<option value="${x.id}"${x.id === e.cat ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select></label>
         <label>Note (shows on every sheet)<input type="text" id="edNote" maxlength="2000" value="${esc(e.note)}" style="min-width:220px"></label>
         <button class="btn sm primary" type="button" data-a="edsave" data-k="${esc(k)}">Save</button>
         <label>Merge into<select id="edMerge"><option value="">Choose…</option>${Object.keys(b.elements).filter((x) => x !== k && b.elements[x].cat === e.cat).sort((x, y) => b.elements[x].name.localeCompare(b.elements[y].name)).map((x) => `<option value="${esc(x)}">${esc(b.elements[x].name)}</option>`).join("")}</select></label>
@@ -1091,7 +1133,7 @@ function reportsView(b, p){
 // editor tags. The reset time is saved with the breakdown, so tags queued earlier on other devices are dropped too.
 function saveBackup(pid, sid, st, why){
   const title = (H().scriptTitle(sid) || "script").replace(/[\\/:*?"<>|]/g, "-"), d = new Date(), stamp = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") + " " + String(d.getHours()).padStart(2, "0") + String(d.getMinutes()).padStart(2, "0");
-  const body = JSON.stringify({ kind: "camp-breakdown-backup", v: 1, why, pid, sid, title: H().scriptTitle(sid) || "", at: Date.now(), store: E.toRemote(st) }, null, 1);
+  const body = JSON.stringify({ kind: "camp-breakdown-backup", v: 1, why, pid, sid, title: H().scriptTitle(sid) || "", at: Date.now(), store: E.toRemote(st), cats: catsRaw(pid) || undefined }, null, 1);
   try{
     const blob = new Blob([body], { type: "application/json" }), a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = title + " - breakdown backup " + stamp + ".json"; document.body.appendChild(a); a.click();
@@ -1171,12 +1213,28 @@ async function restoreBackup(pid, sid, file, close){
   if(!ok) return;
   const cur = storeOf(pid, sid);
   saveBackup(pid, sid, cur, "before restore");
+  // its own categories come along if this project doesn't have them (a backup from another project), so no tag is left without one
+  const has = catsRaw(pid) || {}, add = {};
+  E.catList(data.cats).forEach((c) => { if(c.own && !has[c.id]) add["names/" + c.id] = data.cats[c.id]; });
+  if(Object.keys(add).length) writeCats(pid, add);
   const back = E.fromRemote(data.store);   // only what the breakdown knows survives the round trip
   back.reset = Date.now();                 // older queued edits stay out of the restored copy too
   edit(pid, sid, () => back);
   local.clearPending(sid, 1e9); local.dirty(sid, false);
   close();
   hub.toast("Backup restored. ↶ Undo to go back.", "ok", 4000);
+}
+
+/* ---------- categories: the box itself is in bdcats.js ---------- */
+function openCats(pid, fresh){
+  const hub = H(), p = hub.project(pid);
+  if(!window.CampBdCats || !p || !hub.canEdit(p)) return;
+  if(!hub.writeBreakdown){ hub.toast("Categories are shared with the team, and this page isn't connected to it.", "err", 3000); return; }
+  window.CampBdCats.open({ fresh, raw: () => { useCats(pid); return catsRaw(pid); }, write: (paths) => writeCats(pid, paths), icon: catIcon, confirm: hub.confirm, toast: hub.toast,
+    added: (id) => { S.qCat = id; lsSet("Camp_BD_QCAT_V1", id); rerender(); },
+    // how many elements the open script has in each category, hidden and removed ones included
+    counts: () => { const n = {}, sc = S.scripts[S.sid]; if(!sc || !sc.doc || !sc.bd) return n;
+      const b = E.build(sc.doc, sc.bd, storeOf(pid, S.sid)); Object.keys(b.elements).forEach((k) => { const c = b.elements[k].cat; n[c] = (n[c] || 0) + 1; }); return n; } });
 }
 
 /* ---------- interaction ---------- */
@@ -1208,6 +1266,7 @@ function wire(box, pid){
     if(k === "cat"){ S.cat = a.dataset.c; rerender(); return; }
     if(k === "undo" || k === "redo"){ stepHist(pid, sid, k === "undo"); return; }
     if(k === "reset"){ openReset(pid, sid); return; }
+    if(k === "cats"){ openCats(pid); return; }
     if(!can) return;
     if(k === "add"){ S.adding = { sk: a.dataset.sk, cat: a.dataset.c }; rerender(); setTimeout(() => { const i = box.querySelector("#bdAdd"); if(i) i.focus(); }, 30); return; }
     if(k === "addcancel"){ S.adding = null; rerender(); return; }
@@ -1252,6 +1311,7 @@ function wire(box, pid){
     if(t.id === "bdJump"){ S.sel = Number(t.value) || 1; S.adding = null; rerender(); return; }
     if(t.id === "bdShowText"){ S.showText = t.checked; lsSet("Camp_BD_TEXT_V1", t.checked ? "1" : "0"); rerender(); return; }
     if(t.id === "bdShowEmpty"){ S.showEmpty = t.checked; lsSet("Camp_BD_EMPTY_V1", t.checked ? "1" : "0"); rerender(); return; }
+    if(t.id === "bdQCat" && t.value === "__new"){ t.value = shownCat(S.qCat) ? S.qCat : t.options[0].value; cpSync(t); openCats(pid, true); return; }
     if(t.id === "bdQCat"){ S.qCat = t.value; lsSet("Camp_BD_QCAT_V1", t.value); t.style.setProperty("--cc", (E.CAT[t.value] || {}).color || "#888"); const i = box.querySelector("#bdQuick"); if(i) i.focus(); return; }
     if(t.dataset && t.dataset.a === "script"){ S.scriptPick[pid] = t.value; S.model = null; loadScript(t.value); rerender(); return; }
     if(!can) return;
@@ -1401,7 +1461,7 @@ document.addEventListener("keydown", (e) => {
 
 // Tags made in the editor (another tab) arrive through localStorage
 window.addEventListener("storage", (e) => {
-  if(!e.key || !/^Camp_BD_(V1|PENDING_V1|UNSYNCED_V1)_/.test(e.key)) return;
+  if(!e.key || !/^Camp_BD_(V1|PENDING_V1|UNSYNCED_V1|NEWCATS_V1)_/.test(e.key)) return;
   S.seen = {};                                                         // look again (and upload the editor's tags)
   Object.keys(S.share).forEach((k) => { if(S.share[k] === "off" || S.share[k] === "denied") delete S.stores[k]; });   // no team copy: read this device's again
   S.model = null; rerender();

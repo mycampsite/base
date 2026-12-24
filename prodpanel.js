@@ -388,7 +388,9 @@ function weatherFor(w, iso){
 function sunFor(w, iso){ if(!w || w.lat == null || !iso) return null; const s = P.sunTimes(iso, w.lat, w.lng); return s ? { rise: P.hmIn(s.rise, w.tz), set: P.hmIn(s.set, w.tz) } : null; }
 // What goes in a scene's "Special req. / equipment": the breakdown's booking categories
 const REQ_CATS = ["stunts", "vehicles", "weapons", "sfx", "mfx", "vfx", "animals", "wrangler", "camera", "equipment", "security", "labor"];
-const reqOf = (s) => REQ_CATS.filter((c) => s && s.needs && (s.needs[c] || []).length).map((c) => s.needs[c].join(", ")).join(", ");
+// …plus the project's own ones that go in the day needs, less any that are hidden (Breakdown > Categories)
+const reqCats = () => { const E = window.CampElements; return E ? REQ_CATS.filter((id) => E.CATS.some((c) => c.id === id)).concat(E.CATS.filter((c) => c.own && c.needs).map((c) => c.id)) : REQ_CATS; };
+const reqOf = (s) => reqCats().filter((c) => s && s.needs && (s.needs[c] || []).length).map((c) => s.needs[c].join(", ")).join(", ");
 const fmtMins = (m) => { m = Math.round(Number(m) || 0); return m >= 60 ? Math.floor(m / 60) + "h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : "") : m + "m"; };
 function fmtTime(hm){
   const m = /^(\d{2}):(\d{2})$/.exec(hm || ""); if(!m) return hm || "";

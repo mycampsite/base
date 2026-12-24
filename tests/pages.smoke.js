@@ -499,6 +499,24 @@ let BASE = "";
     await p.click('[data-a=view][data-v=reports]'); await p.waitForTimeout(300);
     await expect(p, () => !!document.querySelector(".rp h4 .ci"), "category icons on the reports");
   });
+  await page(browser, "breakdown categories: add one, tag with it, rename, hide, remove and put back, its tag kept throughout", "/tests/fixtures/bd.html", async (p) => {
+    await p.evaluate(() => { localStorage.clear(); CampBdPanel.setMode(true); CampBdPanel.render("p1"); });
+    await p.waitForTimeout(700); await p.evaluate(() => CampBdPanel.render("p1")); await p.waitForTimeout(300);
+    const row = (id, x) => `.bcRow[data-id="${id}"] ${x}`, names = () => p.evaluate(() => __CampHub.project().breakdown["@cats"].names);
+    await p.click("#bdctl [data-a=cats]"); await p.waitForTimeout(100);
+    await p.fill("#bcNew", "Drones"); await p.keyboard.press("Enter"); await p.waitForTimeout(300);
+    const id = Object.keys(await names())[0];
+    await expect(p, () => { const r = [...document.querySelectorAll(".bcRow")].pop().getBoundingClientRect(), l = document.querySelector(".bcList").getBoundingClientRect(); return r.bottom <= l.bottom + 1; }, "the new category in view");
+    await p.fill(row("props", ".bcName"), "Hand props"); await p.keyboard.press("Tab"); await p.click(row("wardrobe", "[data-b=hide]")); await p.waitForTimeout(200);
+    await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+    await expect(p, () => { const o = [...document.querySelectorAll("#bdQCat option")].map((x) => x.textContent); return !document.getElementById("bdCats") && o.includes("Drones") && o.includes("Hand props") && !o.includes("Props") && !o.includes("Wardrobe"); }, "the category list as set up");
+    await p.selectOption("#bdQCat", id); await p.fill("#bdQuick", "survey drone"); await p.keyboard.press("Enter"); await p.waitForTimeout(300);
+    await expect(p, () => /Drones/.test(document.querySelector(".bdSheet").innerText) && /Survey drone/i.test(document.querySelector(".bdSheet").innerText), "an element in the new category");
+    await p.click("#bdctl [data-a=cats]"); await p.waitForTimeout(100); await p.click(row(id, "[data-b=more]")); await p.click(row(id, "[data-b=remove]")); await p.waitForTimeout(300);
+    await expect(p, () => !/Survey drone/i.test(document.querySelector(".bdSheet").innerText) && /survey drone/.test(JSON.stringify(__CampHub.project().breakdown)), "removed from the sheet, its tag still stored");
+    await p.click(`.bcGone [data-id="${id}"] [data-b=back]`); await p.waitForTimeout(300);
+    await expect(p, () => /Survey drone/i.test(document.querySelector(".bdSheet").innerText), "the tag back with its category");
+  });
   await page(browser, "breakdown panel: sheets, add and remove an element, elements manager", "/tests/fixtures/bd.html", async (p) => {
     await p.evaluate(() => { localStorage.clear(); CampBdPanel.setMode(true); CampBdPanel.render("p1"); });
     await p.waitForTimeout(700); await p.evaluate(() => CampBdPanel.render("p1")); await p.waitForTimeout(300);
