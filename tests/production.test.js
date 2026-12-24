@@ -526,13 +526,35 @@ test("removing a day doesn't lose a scene a teammate just put there", () => {
   const mine = P.resizeDays(copy(base), 2).plan, theirs = P.moveSceneIn(copy(base), "d", 2, -1).plan;
   assert.deepStrictEqual(sheet(P.mergePlans(base, mine, theirs)), [["a", "b"], ["c"], ["d"]]);
 });
-test("starting cases: nothing stored yet, both starting a plan, and a switch of script", () => {
+test("starting cases: nothing stored yet, both starting a plan, and another script's plan", () => {
   const base = teamPlan(), mine = copy(base); mine.settings.maxHours = 9;
   assert.strictEqual(P.mergePlans(null, mine, null), mine);
   assert.strictEqual(P.mergePlans(base, mine, null), mine);
   assert.deepStrictEqual(sheet(P.mergePlans(null, P.normalize({ days: [{ scenes: ["z"] }] }), base)), sheet(base), "the plan already there stands");
   const other = P.normalize({ scriptId: "doc2", days: [{ scenes: ["q"] }] });
-  assert.strictEqual(P.mergePlans(base, other, copy(base)), other);
+  assert.deepStrictEqual(P.mergePlans(base, other, copy(base)), base, "one script's plan is never written over another's");
+});
+const twoScripts = () => ({ scripts: { doc: true, doc2: true }, production: teamPlan(), schedules: { doc2: P.normalize({ scriptId: "doc2", settings: { days: 1 }, days: [{ scenes: ["q"] }] }) } });
+test("each script has its own plan: the first stays where it always was, the others get their own place", () => {
+  const p = twoScripts();
+  assert.deepStrictEqual([P.planPlace(p, "doc"), P.planPlace(p, "doc2"), P.planPlace(p, "doc3")], ["production", "schedules/doc2", "schedules/doc3"]);
+  assert.strictEqual(P.planAt(p, "doc"), p.production); assert.strictEqual(P.planAt(p, "doc2"), p.schedules.doc2); assert.strictEqual(P.planAt(p, "doc3"), null);
+  assert.deepStrictEqual(P.plannedScripts(p), ["doc", "doc2"]);
+  assert.strictEqual(P.planPlace({ scripts: { doc2: true } }, "doc2"), "production", "a project's first plan needs no new place");
+  assert.deepStrictEqual([P.plannedScripts(null), P.planAt(null, "doc")], [[], null]);
+});
+test("a script that leaves the project keeps its plan, and no other script is handed it", () => {
+  const p = twoScripts(); delete p.scripts.doc; delete p.schedules;
+  assert.strictEqual(P.planAt(p, "doc2"), null); assert.strictEqual(P.planPlace(p, "doc2"), "schedules/doc2");
+  p.scripts.doc = true; assert.deepStrictEqual(sheet(P.planAt(p, "doc")), sheet(teamPlan()));
+});
+test("an old save that doesn't name its script belongs to the project's first one", () => {
+  const p = twoScripts(); delete p.schedules; delete p.production.scriptId;
+  assert.strictEqual(P.planAt(p, "doc"), p.production); assert.strictEqual(P.planAt(p, "doc2"), null);
+});
+test("a tab from before this release that switched the script can't hide a script's own plan", () => {
+  const p = twoScripts(); p.production = P.normalize({ scriptId: "doc2", days: [{ scenes: [] }] });
+  assert.deepStrictEqual(sheet(P.planAt(p, "doc2")), [["q"]]); assert.strictEqual(P.planPlace(p, "doc"), "schedules/doc");
 });
 test("merging changes nothing when only one person edited", () => {
   const base = teamPlan(), mine = P.moveSceneIn(copy(base), "a", 2, 0).plan;

@@ -1,0 +1,405 @@
+# Script lines with what should be tagged (+) and what shouldn't (-), as category or category:word. f: = a script flag.
+# Lines starting with ~ are known limits: read, but not checked.
+It was silent, not even a bird singing. |  | -animals -wrangler -music
+There are no dogs in the yard. |  | -animals -wrangler
+No cars pass. The road is empty. |  | -vehicles
+Not a car in sight. |  | -vehicles
+Without a gun, he is nothing. |  | -weapons -labor:armourer
+She has no phone, just a pencil. | +props:pencil | -props:phone
+There isn't a horse left on the property. |  | -animals
+He leaves without his jacket and takes the umbrella. | +props:umbrella | -wardrobe:jacket
+No fire in the grate, no smoke from the chimney. |  | -sfx
+Never a police car when you need one. |  | -vehicles
+Neither a dog nor a cat to be seen. |  | -animals
+No sign of the truck. TOM kicks the dirt. |  | -vehicles
+No crowd. No music. TOM stands alone. |  | -background -music
+There was no blood, no weapon, nothing. |  | -makeup:blood -weapons -f:blood
+No kids, no swings, just an empty playground. |  | -f:minors -labor:chaperone
+The dog doesn't move. | +animals:dog | 
+ANNA doesn't notice the gun on the table. | +weapons:gun | 
+Not even the dog looks up. | +animals:dog | 
+The car won't start. | +vehicles:car | 
+No one sees the knife in his hand. | +weapons:knife | 
+TOM can't find the phone. | +props:phone | 
+Nobody touches the shotgun. | +weapons:shotgun | 
+No longer afraid, she pats the horse. | +animals:horse | 
+Without looking, he hands her the letter. | +props:letter | 
+Without a word, TOM picks up the rifle. | +weapons:rifle | 
+No lights except a candle on the table. | +props:candle | 
+He runs like a dog chasing a car. |  | -animals -vehicles -stunts
+She moves like a cat. |  | -animals
+As quiet as a mouse, she shuts the door. |  | -animals
+The engine roars like a lion. Smooth as a snake, TOM slides in. |  | -animals
+He's built like a truck. |  | -vehicles
+Her voice cuts like a knife. |  | -weapons
+The box is bigger than a horse. | +props:box | -animals
+The thunder sounds like gunfire. | +sfx | -weapons -labor:armourer
+He eats like a pig, gravy on his chin. |  | -animals
+She looks at him as if he were a ghost. |  | -vfx
+TOM freezes, as though a gun were at his back. |  | -weapons
+Like a bull in a china shop, he blunders through. |  | -animals
+He holds the pipe like a sword. | +props:pipe | -weapons
+The kids run like horses let out of a gate. |  | -animals
+It is raining cats and dogs. | +sfx:rain | -animals
+A wild goose chase. TOM sighs. |  | -stunts -animals
+The elephant in the room. Nobody speaks. |  | -animals
+ANNA holds back a flood of tears. |  | -sfx:flood
+A storm of applause. |  | -sfx
+TOM shoots her a look. |  | -weapons -sfx -stunts
+She shoots him a smile and leaves. |  | -weapons -sfx
+The blood drains from his face. |  | -makeup:blood -f:blood
+He explodes with laughter. |  | -sfx -stunts
+Her eyes are on fire. |  | -sfx -stunts
+Cat got his tongue. |  | -animals
+He chokes back tears. |  | -stunts
+ANNA struggles with the zipper on her bag. | +props:bag | -stunts
+TOM climbs out of bed. |  | -stunts
+She climbs the stairs. |  | -stunts
+He climbs into the car. | +vehicles:car | -stunts
+A coat hangs from a hook. |  | -stunts
+Silence falls over the room. TOM looks down. |  | -stunts
+He kills the lights. |  | -weapons -stunts
+TOM fights sleep. |  | -stunts
+His heart races. A knot in his stomach. |  | -vehicles
+She jumps at the sound. |  | -stunts
+Butterflies in her stomach, ANNA waits. |  | -animals
+They talk about the dog. |  | -animals
+ANNA tells a story about a horse. |  | -animals
+TOM dreams of a boat. |  | -vehicles
+He remembers the car crash. |  | -vehicles -stunts
+She imagines a dragon at the window. |  | -vfx -animals
+The kids argue about a football. |  | -props:football
+ANNA thinks about the gun. |  | -weapons
+A rumour about a snake. |  | -animals
+A photo of a horse hangs above the bed. | +props:photo | -animals
+She studies a painting of a ship on fire. |  | -sfx -stunts
+A poster of a red car on the wall. |  | -vehicles
+He flicks past a picture of a dog and a cat. |  | -animals
+On the shelf, a statue of a horse. |  | -animals
+A cartoon cat grins from the mug. |  | -animals
+A sign reads: BEWARE OF THE DOG. | +art:sign | -animals
+The headline reads "GUNMAN SHOT IN CAR CHASE". | +art:headline | -weapons -vehicles -stunts
+A T-shirt with "I love horses" on the front. |  | -animals
+A dog bowl sits by the door. |  | -animals -wrangler
+She fills the bird bath. |  | -animals
+A dog collar hangs on a nail. |  | -animals -stunts
+TOM wears a horse mask. |  | -animals
+A plastic gun, bright orange. | +weapons | 
+Cowboy hats, flannel shirts and plastic guns holstered in their belts. | +weapons:gun +f:weapons | 
+A stuffed bear on the bed. A toy train on the floor. |  | -animals -vehicles
+A model plane and a rubber snake. |  | -animals
+A dog barks in the distance. | +sound | -animals -wrangler
+We hear a car pull up outside. | +sound | -vehicles
+Birds chirp. | +sound | -animals -wrangler
+Somewhere, a dog howls. | +sound | -animals
+The distant sound of a train. | +sound:train | -vehicles
+A baby cries in the next room. |  | -f:minors
+The car is gone. |  | -vehicles
+An oil stain where the truck used to be. |  | -vehicles
+Her dog is missing. |  | -animals
+TOM's dog barks at the postman. | +animals:dog +wrangler | 
+A bird lands on the windowsill. | +animals:bird +wrangler | 
+A horse grazes in the paddock. | +animals:horse | 
+TOM pulls out a gun and fires at the car. | +weapons:gun +vehicles:car +labor:armourer | 
+The ute skids and slams into a tree. | +vehicles:ute +stunts | 
+Rain pours down. Lightning. | +sfx:rain +sfx:lightning | 
+ANNA picks up a phone and a torn letter. | +props:phone +props:letter | 
+He punches TOM in the face. Blood runs from his nose. | +stunts:fight +makeup:blood | 
+TOM climbs the water tower. | +stunts | 
+TOM falls down the stairs. | +stunts:fall | 
+A child plays with a dog on the lawn. | +animals:dog +f:minors | 
+She wears a red dress and carries a suitcase. | +wardrobe:dress +props:suitcase | 
+A police car screams past. Smoke fills the street. | +vehicles:police +sfx:smoke | 
+She sings softly and plays the guitar. | +music | 
+A cat sleeps on the couch. | +animals:cat +setdress:couch | 
+The crowd cheers. A band plays. | +background:crowd +music | 
+He stabs him. | +stunts | 
+The house explodes. Flames everywhere. | +sfx:explosion +sfx:fire | 
+A dog like a wolf stands in the road. | +animals:dog | 
+The horse, big as a truck, stamps. | +animals:horse | -vehicles
+He grabs the knife as if it were a toy. | +weapons:knife | 
+She drops the photo of her mother and grabs a gun. | +weapons:gun +props:photo | 
+Not a soul about. Not a single bird in the trees. |  | -animals -wrangler
+The paddock is empty, no sheep, no cattle, no farmer. |  | -animals
+There's never a taxi around here. |  | -vehicles
+There aren't any horses in the stable. |  | -animals
+No gunshots, no screams. Only wind. |  | -weapons -labor:armourer
+He doesn't have a knife. |  | -weapons
+She searches the drawer. No keys, no wallet, no gun. |  | -weapons -props:keys -props:wallet
+Not one car has come by all night. |  | -vehicles
+It isn't a snake. It's a garden hose. | +props:hose | -animals
+Nothing moves. Not a dog, not a cat, not a leaf. |  | -animals
+MIA arrives without a helmet. |  | -wardrobe:helmet -props:helmet
+There was no storm after all. |  | -sfx
+Not a drop of blood anywhere. |  | -makeup:blood -f:blood
+The street is free of cars. |  | -vehicles
+MIA doesn't see the snake. | +animals:snake | 
+The dog has no collar. | +animals:dog | -props:collar
+Nobody rides the horse anymore. It stands by the fence. | +animals:horse | 
+The gun doesn't fire. | +weapons:gun | 
+No sooner does MIA sit than the dog jumps up beside her. | +animals:dog | 
+There is no doubt: the knife is his. | +weapons:knife | 
+With no warning, the truck reverses. | +vehicles:truck | 
+LEO won't let go of the axe. | +weapons:axe | 
+MIA, not a fan of dogs, backs away from the puppy. | +animals:puppy | 
+Not wanting to wake the baby, she lifts the phone gently. | +props:phone +f:minors | 
+LEO swims like a fish. | +f:water | -animals
+She follows him around like a lost puppy. |  | -animals
+The old man snores like a tractor. |  | -vehicles
+The silence is as heavy as a gun. |  | -weapons
+Quick as a rabbit, MIA is over the fence. |  | -animals
+LEO is stubborn as a goat. |  | -animals
+MIA drives like a maniac. | +f:driving | 
+The dress fits her like a glove. |  | -wardrobe:glove
+The house creaks like an old ship. |  | -vehicles
+Leaves scatter like frightened birds. |  | -animals
+He stares at it as if it were a bomb. |  | -sfx
+His hands shake as though he had just been in a fight. |  | -stunts
+It smells worse than a wet dog. |  | -animals
+MIA sleeps like a baby. |  | -f:minors
+He carries her suitcase like a waiter. | +props:suitcase | -background
+LEO is in the doghouse again. |  | -animals
+She has bigger fish to fry. |  | -animals
+MIA lets the cat out of the bag. |  | -animals
+Tension you could cut with a knife. |  | -weapons
+LEO jumps the gun and speaks first. |  | -weapons -stunts
+A sea of faces turns toward her. |  | -f:water
+Memories flood back. |  | -sfx
+MIA throws him a glance. |  | -stunts
+Her blood boils. |  | -makeup:blood -f:blood
+LEO punches the air in triumph. |  | -stunts
+He burns with shame. |  | -sfx
+MIA collapses onto the couch with a sigh. | +setdress:couch | -stunts
+The curtain falls. The lights hang from chains. |  | -stunts
+LEO climbs the steps to the porch. |  | -stunts
+Night falls. MIA turns down the bed. |  | -stunts
+LEO tumbles into bed. |  | -stunts
+Smoke and mirrors, thinks LEO. |  | -sfx
+MIA wrestles with the lid of a jar. | +props:jar | -stunts
+She fires him on the spot. |  | -weapons -sfx
+LEO drowns in paperwork. |  | -stunts -f:water
+They chat about guns and trucks. |  | -weapons -vehicles
+MIA reads a book about horses. | +props:book | -animals
+LEO wishes he had a car. |  | -vehicles
+She pictures a beach, a boat, a new life. |  | -vehicles
+A song about a train plays on the radio. | +music | -vehicles
+MIA recalls the fire. |  | -sfx
+They joke about the ghost upstairs. |  | -vfx
+LEO wants a puppy. |  | -animals
+A framed photograph of two children on a pony. | +props:photo | -animals -f:minors
+A drawing of a rocket and a dog, stuck to the fridge. | +setdress:fridge | -animals
+A mural of galloping horses covers the wall. |  | -animals
+MIA sketches a bird. |  | -animals
+A magazine with a motorbike on the cover. | +props:magazine | -vehicles
+The label says "CAT FOOD". |  | -animals
+A note reads: GONE TO FEED THE CHICKENS. | +art:note | -animals
+Graffiti on the wall: "KILL THE PIGS". | +setdress:graffiti | -animals
+MIA steps over a cat litter tray. |  | -animals
+LEO shakes a tin of dog food. |  | -animals
+An empty birdcage swings in the window. |  | -animals -stunts
+A horse trailer blocks the drive. | +vehicles | -animals
+He kicks a rubber duck across the tiles. |  | -animals
+LEO wears a T-shirt with a snake on it. |  | -animals
+A toy ambulance under the couch. |  | -vehicles
+A water pistol lies in the grass. |  | -weapons -labor:armourer
+Far off, a dog starts barking. | +sound | -animals -wrangler
+Cows moo somewhere beyond the hill. | +sound | -animals
+The sound of a helicopter overhead. | +sound:helicopter | -vehicles
+Distant gunshots. | +sound | -weapons -labor:armourer
+MIA hears a horse whinny outside. | +sound | -animals
+Birdsong. Morning light. |  | -animals
+Seagulls cry offscreen. |  | -animals
+Her car has been stolen. |  | -vehicles
+The dog's bed is empty. The dog is gone. |  | -animals
+LEO's bike is nowhere to be seen. |  | -vehicles -props:bike
+The space where his boat once was. |  | -vehicles
+MIA walks her dog along the beach. | +animals:dog +wrangler | 
+Chickens scatter as LEO runs through the yard. | +animals:chicken | 
+A snake slides across the floor toward MIA. | +animals:snake | 
+A spider crawls over the letter. | +animals:spider +props:letter | 
+LEO loads the shotgun. | +weapons:shotgun +labor:armourer | 
+A motorbike roars past and MIA jumps out of the way. | +vehicles:motorbike | 
+Two boys kick a football against the fence. | +props:football | 
+MIA tackles LEO. They crash through a table. | +stunts | 
+LEO leaps from the roof. | +stunts:jump | 
+A van pulls up. Three men in balaclavas jump out. | +vehicles:van | 
+Fog rolls over the graves. | +sfx:fog | 
+MIA lights a candle and pours a glass of wine. | +props:candle +props:wine | 
+LEO pulls a knife. MIA raises her hands. | +weapons:knife | 
+The ghost floats through the wall. | +vfx:ghost | 
+Dozens of students pour out of the hall. | +background:students | 
+MIA hangs from the balcony by one hand. | +stunts | 
+A bus stops. MIA gets on. | +vehicles:bus | 
+The barn is on fire. A horse screams inside. | +sfx:fire +animals:horse | 
+LEO feeds the ducks. | +animals:duck | 
+MIA opens the umbrella as rain starts to fall. | +props:umbrella +sfx:rain | 
+A robot rolls into the kitchen. | +vfx:robot | 
+A dog, thin as a rake, limps over. | +animals:dog | -props:rake
+She holds the baby like a bomb about to go off. | +f:minors | -sfx
+There is a gun on the table, not a toy. | +weapons:gun | 
+Not only the dog but the cat stares at LEO. | +animals:dog +animals:cat | 
+MIA puts down the photo and whistles to the dog. | +animals:dog +props:photo | 
+LEO thinks about it, then picks up the hammer. | +props:hammer | 
+Like his father, LEO always carries a knife. | +weapons:knife | 
+MIA sees the horse and smiles like a child. | +animals:horse | -f:minors
+The bush is dead quiet. No cicadas, no birds, not so much as a breeze. |  | -animals -wrangler
+SAM checks the kennel. No dog. Just a chewed rope and a bowl. | +props:rope | -animals
+There hasn't been a train through here in years. |  | -vehicles
+The cupboards are bare. No bread, no milk, not even a tin of beans. |  | -props:bread -props:milk
+PRIYA pats her pockets. No phone. She left it in the ute. | +vehicles:ute | -props:phone
+She isn't carrying a weapon, only a clipboard. | +props:clipboard | -weapons
+Not one of the soldiers lowers his rifle. | +weapons:rifle +background:soldiers | 
+Without breaking stride, SAM snatches the keys from the hook. | +props:keys | 
+The horse won't budge. PRIYA tugs the reins. | +animals:horse | 
+Nobody speaks. The knife lies between them on the table. | +weapons:knife +setdress:table | 
+He never lets the dog off its lead. It strains toward the road. | +animals:dog | 
+SAM hasn't touched his beer. The jukebox crackles. | +music | 
+She can barely hold the gun steady. | +weapons:gun | 
+The old Falcon doesn't have a door on the driver's side. SAM drives anyway. | +vehicles:falcon +f:driving | 
+There's no stopping the truck. It ploughs through the fence. | +vehicles:truck +stunts | 
+Not a word from PRIYA as she loads the pistol. | +weapons:pistol +labor:armourer | 
+Nothing but dust, a dead tree, and one very old horse. | +animals:horse | 
+PRIYA clings to him like a koala. |  | -animals
+The kids explode out of the classroom like bees from a hive. |  | -animals -sfx -stunts
+His voice is a low growl, like a truck on gravel. |  | -vehicles
+SAM's face is white as a ghost. |  | -vfx
+She flits from table to table like a bird. |  | -animals
+The wind sounds like a train coming. |  | -vehicles
+He's sweating like a pig. SAM wipes his neck with a rag. | +props:rag | -animals
+Bodies pressed together like cattle. |  | -animals
+Rain hits the tin roof like bullets. | +sfx:rain | -weapons -labor:armourer
+He holds his hand like a gun and winks. |  | -weapons
+SAM grips the bat like an axe. |  | -weapons
+The caravan rocks as if a bear were inside. | +vehicles:caravan | -animals
+PRIYA stares down the hall as though waiting for a monster. |  | -vfx
+Faster than a speeding car, the rumour spreads. |  | -vehicles
+SAM plays dead. |  | -stunts
+She kills the engine. The ute rolls to a stop. | +vehicles:ute | -weapons
+~ PRIYA is on fire tonight, sinking ball after ball. |  | -sfx -stunts
+His stomach drops. |  | -stunts
+SAM breaks down. Tears stream down his face. |  | -stunts
+The room spins. PRIYA grabs the bench. | +props:bench | -stunts
+SAM falls into step beside her. |  | -stunts
+Her smile falls. |  | -stunts
+SAM hits the sack. |  | -stunts
+She throws on a coat and heads out. | +wardrobe:coat | -stunts
+PRIYA hangs up the phone. | +props:phone | -stunts
+Laundry tumbles in the dryer. |  | -stunts
+SAM jumps the queue. |  | -stunts
+Sunlight floods the kitchen. |  | -sfx
+SAM scrolls past photos of dogs in costumes. |  | -animals
+An old wedding portrait: a bride, a groom, a vintage car. |  | -vehicles
+The TV shows a horse race. | +art:tv | 
+A calendar with a kitten on it, still on March. | +setdress:calendar | -animals
+The mural shows a kangaroo in boxing gloves. |  | -animals
+Above the bar, a mounted fish. |  | -animals
+SAM's tattoo is a snake wrapped around a dagger. | +makeup:tattoo | -animals
+They reminisce about the old dog. |  | -animals
+SAM explains how the boat sank. |  | -vehicles
+PRIYA describes the gunman: tall, red cap. |  | -weapons
+He used to own horses. |  | -animals
+SAM promises her a pony. |  | -animals
+She is allergic to cats. She sneezes. |  | -animals
+On the radio, a report of a bushfire. |  | -sfx:fire
+The kids play cowboys, firing finger guns. | +f:minors | -weapons -labor:armourer
+A child's drawing of a cat is taped to the fridge. | +setdress:fridge | -animals
+PRIYA trips over a toy truck. | +props:toy | -vehicles
+A row of ceramic ducks on the wall. |  | -animals
+An empty stable. The horses are long gone. |  | -animals
+Sirens wail in the distance. | +sound:siren | -vehicles
+Next door, a baby starts to cry. | +sound:baby | -f:minors
+Somewhere in the dark a dog begins to bark. | +sound:dog | -animals
+A car backfires down the street. SAM flinches. | +sound:car | -vehicles
+Kookaburras laugh. Dawn over the paddock. | +sound:kookaburra | -animals
+The squeal of tyres. A crash, off-screen. |  | -stunts
+PRIYA hears footsteps. She grabs the torch. | +sound:footsteps +props:torch | 
+A magpie swoops SAM. He shields his head with a newspaper. | +animals:magpie +props:newspaper | 
+Two cows block the road. PRIYA honks. | +animals:cow | 
+A cat jumps onto the bench and knocks over a glass. | +animals:cat +props:glass | 
+The dog licks SAM's hand. | +animals:dog +wrangler | 
+A tractor crawls along the ridge, birds wheeling behind it. | +vehicles:tractor +animals:bird | 
+PRIYA pulls a revolver from her handbag. | +weapons:revolver +props:handbag +labor:armourer | 
+SAM swings at him and misses. The man tackles SAM to the floor. | +stunts | 
+Flames lick the curtains. Thick black smoke. | +sfx:fire +sfx:smoke | 
+The boat rocks. PRIYA falls overboard. | +vehicles:boat +stunts | 
+SAM hands PRIYA a birthday cake with a single candle. | +props:cake | 
+A bride in a torn wedding dress runs barefoot down the highway. | +wardrobe:dress | 
+PRIYA dangles from the bridge. SAM grabs her wrist. | +stunts | 
+A taxi pulls over. The driver leans out. | +vehicles:taxi | 
+SAM lifts the sleeping toddler out of the car. | +vehicles:car +f:minors | 
+The ambulance doors open. Paramedics lift the stretcher. | +vehicles:ambulance +background:paramedics | 
+Snow falls on the empty playground. | +sfx:snow | 
+A goat eats PRIYA's letter. | +animals:goat +props:letter | 
+SAM climbs over the barbed-wire fence and drops to the other side. | +stunts | 
+She throws a glass at him. It shatters. | +props:glass | 
+SAM, bleeding from the lip, reaches for a towel. | +makeup:blood +props:towel | 
+An alien steps out of the light. | +vfx:alien | 
+PRIYA rides the pony along the creek bed. | +animals:pony +stunts:horse | 
+He looks like he's seen a ghost. Behind him, the dog growls. | +animals:dog | -vfx
+SAM thinks of the money, then opens the briefcase. | +props:briefcase | 
+PRIYA talks about her day while she feeds the chickens. | +animals:chicken | 
+Not taking any chances, SAM keeps the shotgun close. | +weapons:shotgun | 
+She puts the gun down and picks up the photo of the dog. | +weapons:gun +props:photo | -animals
+A man walks a dog past a poster of a missing cat. | +animals:dog | -animals:cat
+SAM ducks. The plate smashes against the wall. | +props:plate | -animals
+More than a dozen horses thunder down the hill. | +animals:horse | 
+The farmhouse is still. No ticking clock, no radio, no dog at the door. |  | -animals -music
+KAI never carried a gun in his life. |  | -weapons
+There were no cars on the bridge that night. |  | -vehicles
+A fence with no cattle behind it. |  | -animals
+JUNO is alone. No crew, no truck, no plan. |  | -vehicles -background
+Not a boat in the harbour. |  | -vehicles
+KAI has lost his wallet. No cash either. He opens the glovebox. |  | -props:cash
+The old dog can't get up. JUNO strokes its ear. | +animals:dog | 
+KAI isn't looking at the snake. He should be. | +animals:snake | 
+No one has fed the goat. It bleats at JUNO. | +animals:goat | 
+She doesn't flinch when the rifle goes off. | +weapons:rifle | 
+Without a sound, the car rolls down the drive. | +vehicles:car | 
+JUNO sings like an angel. | +music | -vfx
+The dress hangs off her like a sack. |  | -stunts
+KAI drops the box like a hot potato. | +props:box | -stunts
+He pounces like a tiger on the last biscuit. |  | -animals
+Her hair is like fire in the sunset. |  | -sfx
+The crowd moves as one, like a school of fish. | +background:crowd | -animals
+Headlights glow like a cat's eyes. |  | -animals
+KAI swings the shovel as if it were a sword. | +props:shovel | -weapons
+JUNO's words hit him like a truck. |  | -vehicles -stunts
+KAI eats like a horse. |  | -animals
+They tell jokes about the ferry. |  | -vehicles
+JUNO dreams about horses. |  | -animals
+KAI remembers his old motorbike. |  | -vehicles
+A photo of KAI with a horse, curling at the edges. | +props:photo | -animals
+A painting of a storm at sea. |  | -sfx -f:water
+The billboard reads: BIG DOG AUTOS. | +art:billboard | -animals
+Her jumper has a sheep on it. |  | -animals
+A plastic flamingo and a toy gun in the grass. | +props:toy | -weapons
+Dogs bark in the distance. | +sound:dog | -animals
+Thunder rolls. Somewhere a horse whinnies. | +sfx +sound:horse | -animals
+~ JUNO listens. A helicopter, far away. |  | -vehicles
+A truck horn blares outside. |  | -vehicles
+KAI falls silent. |  | -stunts
+JUNO falls asleep on the couch. |  | -stunts
+KAI kicks off his boots. |  | -stunts
+The lamp falls to the floor. | +setdress:lamp | -stunts
+A tense beat. KAI is fighting a losing battle with the tie. |  | -stunts
+JUNO crashes on the couch. | +setdress:couch | -stunts
+KAI pets the horse and unhooks the gate. | +animals:horse +wrangler | 
+A white ute idles at the pump. JUNO gets in. | +vehicles:ute | 
+JUNO throws the knife. It sticks in the door. | +weapons:knife | 
+KAI wrestles the man to the ground. | +stunts | 
+JUNO jumps from the moving train. | +stunts +vehicles:train | 
+A dog and a cat stare at each other through the glass. | +animals:dog +animals:cat | 
+Rain. KAI runs for the car with a newspaper over his head. | +sfx:rain +vehicles:car +props:newspaper | 
+JUNO sets the table: plates, a candle, two glasses of wine. | +props:candle | 
+Dozens of guests dance under fairy lights. | +background:guests | 
+KAI, blood on his shirt, lowers the gun. | +makeup:blood +weapons:gun | 
+A baby crawls toward the dog. | +animals:dog +f:minors | 
+The bird hits the window. JUNO screams. | +animals:bird | 
+KAI dives into the river after her. | +stunts +f:water | 
+Like a shot, the dog is out the door. | +animals:dog | 
+JUNO talks to the horse about the weather. | +animals:horse | 
+KAI looks at the drawing, then at the real horse. | +animals:horse | 
+No sooner is the gun on the table than JUNO grabs it. | +weapons:gun | 
+JUNO reads the letter about the farm and lights a cigarette. | +props:letter +props:cigarette | 
+KAI pulls a sheet off a vintage car. | +vehicles:car | 
+There was nothing there but a snake. | +animals:snake | 

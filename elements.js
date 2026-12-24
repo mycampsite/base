@@ -49,7 +49,70 @@ const CATS = [
   { id: "labor",      label: "Additional labour",   color: "#f59f00", short: "Labour" },
   { id: "misc",       label: "Miscellaneous",       color: "#adb5bd", short: "Misc" }
 ];
-const CAT = {}; CATS.forEach(function (c) { CAT[c.id] = c; });
+// Those are Camp's own. Each project can rename, recolour, reorder and hide them, and add its own (Breakdown > Categories).
+//   CATS  = the categories to show, in the project's order        CAT = every category by id, hidden ones too
+// Both are filled in by setCats() with the project's choices, and stay the same objects, so everything that reads them follows.
+// The choices are kept beside the scripts' breakdowns, at projects/<pid>/breakdown/@cats/names/<category id>, one entry per category
+// holding only what differs. That spot needs no database rule of its own, and it is in every backup of the breakdown.
+//   l: name   c: colour   o: place in the order   h: 1 hidden (its tags and costs stay)   x: 1 removed (your own only; its tags stay)
+//   Your own only: nd: 1 not in the call sheets' day needs · nb: 1 not in the budget · bs: budget area · bp: item|scene|day|once · br: rate
+// ⚠ Hiding or removing never touches a tag. A removed category's tags wait in the store and are back when it is put back.
+const CATS_AT = "@cats";
+const BASE = CATS.slice(), BASE_ID = {}; BASE.forEach(function (c, i) { c.order = (i + 1) * 10; BASE_ID[c.id] = c; });
+const OWN_ID_ = /^c_[a-z0-9]{4,12}$/;
+const BUDGET_AREAS = [["2200", "Camera, lighting & sound gear"], ["2300", "Makeup & hair"], ["2310", "Wardrobe"], ["2320", "Props"], ["2330", "Set dressing"], ["2340", "Art department"], ["2400", "Locations"], ["2500", "Transport"], ["2600", "Catering"], ["2700", "Safety & special requirements"], ["2800", "Insurance & admin"], ["4200", "Post costs"]];
+const BUDGET_PER = [["item", "for each item"], ["scene", "for each scene"], ["day", "for each shoot day"], ["once", "once"]];
+const OWN_COLORS_ = ["#0ca678", "#e8590c", "#9c36b5", "#1971c2", "#c92a2a", "#66a80f", "#f08c00", "#0b7285", "#a61e4d", "#6741d9"];
+const CAT = {};
+let CAT_ALL = [];   // every category including hidden and removed, in order: what the Categories box lists
+function isCat(id) { return !!BASE_ID[id] || OWN_ID_.test(String(id)); }   // one Camp could know, even before the project's list has arrived
+function catLabel(s) { return clean(s).replace(/^[=+\-@\s]+/, "").slice(0, 32); }   // (a leading = would be a formula in the Sheets)
+// Everything about the project's categories from what's stored. Anything malformed falls back to Camp's own.
+function catList(raw) {
+  raw = raw && typeof raw === "object" ? raw : {};
+  const colour = function (c, d) { return /^#[0-9a-f]{6}$/i.test(String(c || "")) ? String(c).toLowerCase() : d; };
+  const out = BASE.map(function (b) {
+    const r = raw[b.id] && typeof raw[b.id] === "object" ? raw[b.id] : {}, l = catLabel(r.l);
+    return { id: b.id, label: l || b.label, color: colour(r.c, b.color), short: l || b.short, order: Number.isFinite(r.o) ? r.o : b.order,
+      moved: Number.isFinite(r.o), hidden: b.id !== "cast" && !!r.h, own: false, changed: !!(l && l !== b.label) || colour(r.c, b.color) !== b.color };
+  });
+  Object.keys(raw).forEach(function (id) {
+    const r = raw[id], l = r && typeof r === "object" ? catLabel(r.l) : "";
+    if (!OWN_ID_.test(id) || !l) return;
+    out.push({ id: id, label: l, color: colour(r.c, "#868e96"), short: l, order: Number.isFinite(r.o) ? r.o : 1000, moved: Number.isFinite(r.o) && r.o < BASE[BASE.length - 1].order, hidden: !!r.h, removed: !!r.x, own: true, needs: !r.nd,
+      budget: r.nb ? null : { sec: BUDGET_AREAS.some(function (a) { return a[0] === String(r.bs); }) ? String(r.bs) : "2700", per: BUDGET_PER.some(function (a) { return a[0] === r.bp; }) ? r.bp : "item", rate: Number(r.br) > 0 ? Math.min(1e6, Number(r.br)) : 0 } });
+  });
+  return out.sort(function (a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); });
+}
+// raw = what's stored for the project now open (nothing = Camp's own list)
+function setCats(raw) {
+  CAT_ALL = catList(raw);
+  CATS.length = 0; Object.keys(CAT).forEach(function (k) { delete CAT[k]; });
+  CAT_ALL.forEach(function (c) { if (c.removed) return; CAT[c.id] = c; if (!c.hidden) CATS.push(c); });
+}
+setCats(null);
+function allCats() { return CAT_ALL.slice(); }
+function newCatId() { let s = ""; while (s.length < 8) s += Math.floor(Math.random() * 36).toString(36); return "c_" + s; }
+// What to store for a new category of your own. { id, v } or { err }: a name that is taken says by what
+function newCat(raw, label) {
+  const l = catLabel(label), all = catList(raw), same = all.filter(function (c) { return c.label.toLowerCase() === l.toLowerCase(); })[0];
+  if (!l) return { err: "Type a name first." };
+  if (same) return { err: same.removed ? "You removed a category called " + same.label + ". Put it back instead." : same.hidden ? same.label + " is hidden. Show it instead." : "There's already a category called " + same.label + ".", same: same };
+  if (all.filter(function (c) { return c.own; }).length >= 40) return { err: "That's the most categories a project can have." };
+  const used = all.map(function (c) { return c.color; });
+  return { id: newCatId(), v: { l: l, c: OWN_COLORS_.filter(function (c) { return used.indexOf(c) < 0; })[0] || OWN_COLORS_[all.length % OWN_COLORS_.length], o: Math.floor(all[all.length - 1].order) + 10 } };
+}
+// The places in the order to store so that id sits just before beforeId ("" = last): normally one, all of them if two have run together
+function moveCat(raw, id, beforeId) {
+  const all = catList(raw).filter(function (c) { return !c.removed; }), l = all.filter(function (c) { return c.id !== id; }), out = {};
+  let i = beforeId ? l.map(function (c) { return c.id; }).indexOf(beforeId) : l.length; if (i < 0) i = l.length;
+  if (all[i] && all[i].id === id) return out;   // already there
+  const a = i > 0 ? l[i - 1].order : null, b = i < l.length ? l[i].order : null;
+  const o = a === null ? (b === null ? 10 : b - 10) : b === null ? a + 10 : (a + b) / 2;
+  if ((a === null || o - a > 1e-6) && (b === null || b - o > 1e-6)) { out[id] = o; return out; }
+  l.map(function (c) { return c.id; }).slice(0, i).concat([id], l.slice(i).map(function (c) { return c.id; })).forEach(function (x, n) { out[x] = (n + 1) * 10; });
+  return out;
+}
 
 // ---------- Text helpers ----------
 function runsText(runs) { return Array.isArray(runs) ? runs.map(function (r) { return String((r && r.t) || ""); }).join("") : ""; }
@@ -121,6 +184,10 @@ const VEHICLE_WORD_ = /\b(car|cars|truck|trucks|van|vans|bus|taxi|cab|ute|utes|m
 const ANIMAL_WORD_ = /\b(dog|dogs|puppy|puppies|cat|cats|kitten|kittens|horse|horses|pony|bird|birds|parrot|chicken|chickens|cow|cows|sheep|goat|goats|pig|pigs|kangaroo|kangaroos|wallaby|koala|snake|snakes|spider|rabbit|rabbits|possum|lizard|cattle|duck|ducks|budgie|cockatoo|ferret|hamster|fish|goldfish)\b/i;
 const WEAPON_WORD_ = /\b(cricket bat|tyre iron|tire iron|cleaver|hatchet|pitchfork|poker|gun|guns|pistol|revolver|rifle|rifles|shotgun|handgun|firearm|knife|knives|blade|machete|sword|swords|axe|crossbow|taser|grenade|baseball bat|crowbar)\b/i;
 
+// What is really on screen: the same reading as the budget's (breakdown.js)
+const BD_ = (typeof module !== "undefined" && module.exports) ? require("./breakdown.js") : (root.CampBreakdown || {});
+const REAL_ = BD_.real || function (t) { return String(t || ""); };
+
 // ---------- Scenes: the same split as breakdown.js (a heading starts a scene; text before the first heading is scene 1) ----------
 function sceneTexts(doc) {
   const lines = (doc && Array.isArray(doc.lines)) ? doc.lines : [];
@@ -162,7 +229,6 @@ const NUMW_ = { "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "fiv
 const GROUP_MORE_ = "technicians|paramedics|ambos|stallholders|showgoers|carnies|jockeys|farmers|shearers|stockmen|truckies|miners|tradies|builders|labourers|cleaners|chefs|cooks|kitchen staff|band members|musicians|singers|choir|cheerleaders|players|teammates|referees|umpires|officials|guards|security guards|bouncers|reporters|journalists|photographers|camera crew|protesters|mourners|congregation|worshippers|parishioners|nuns|monks|priests|soldiers|troops|sailors|pilots|flight attendants|doctors|nurses|orderlies|patients|visitors|residents|tenants|neighbours|neighbors|kids|children|teenagers|teens|schoolkids|students|teachers|parents|families|couples|tourists|backpackers|surfers|swimmers|beachgoers|lifeguards|joggers|cyclists|skaters|drinkers|diners|patrons|customers|shoppers|commuters|passengers|pedestrians|locals|onlookers|bystanders|spectators|fans|audience|guests|partygoers|dancers|waiters|waitresses|bar staff|staff|workers|office workers|police|police officers|officers|cops|detectives|firefighters|crowd|crowds";
 const LOC_BG_ = [[/\b(BAR|PUB|TAVERN|HOTEL BAR|CLUB|NIGHTCLUB|RSL)\b/, "Bar patrons"], [/\b(RESTAURANT|CAFE|CAFÉ|DINER|BISTRO|FOOD COURT|CANTEEN|CAFETERIA)\b/, "Diners"], [/\b(HOSPITAL|WARD|CLINIC|EMERGENCY|A&E|SURGERY)\b/, "Hospital staff & patients"], [/\b(SCHOOL|CLASSROOM|CORRIDOR|UNIVERSITY|LECTURE|PLAYGROUND)\b/, "Students"], [/\b(OFFICE|OFFICES|NEWSROOM|BANK)\b/, "Office workers"], [/\b(STREET|STREETS|MAIN STREET|LANEWAY|MALL|SHOPPING|MARKET)\b/, "Pedestrians"], [/\b(STATION|PLATFORM|AIRPORT|TERMINAL|BUS STOP)\b/, "Travellers"], [/\b(SUPERMARKET|SHOP|STORE|SERVO|SERVICE STATION)\b/, "Shoppers"], [/\b(BEACH|POOL|PARK)\b/, "Beachgoers & park users"], [/\b(CHURCH|CHAPEL|CATHEDRAL|FUNERAL)\b/, "Congregation"], [/\b(COURT|COURTROOM)\b/, "Court public"], [/\b(PARTY|WEDDING|RECEPTION|BALLROOM)\b/, "Guests"], [/\b(GYM|STADIUM|SHOWGROUND|RACECOURSE|ARENA|OVAL)\b/, "Spectators"], [/\b(POLICE STATION|PRECINCT)\b/, "Police & public"], [/\b(CASINO|THEATRE|THEATER|CINEMA)\b/, "Audience"]];
 const PRIVATE_SUB_ = /\b(ROOM|BEDROOM|BATHROOM|ENSUITE|TOILET|STUDY|OFFICE OF|UPSTAIRS|ATTIC|CELLAR|STOREROOM|STOCKROOM|CUPBOARD|CLOSET|CAR|UTE|VAN)\b/;
-const DEPICTED_ = /\b(photo|photograph|picture|painting|drawing|poster|portrait|image|figurine|statue|statuette|toy|cartoon|sketch|print|ornament|tattoo|model|photos|photographs|pictures|paintings|drawings|posters|book|story|dream)\s+of\b[^.!?\n]*$/i;
 const BREED_ = /\b(kelpie|kelpies|heeler|heelers|blue heeler|cattle dog|labrador|retriever|terrier|poodle|alsatian|german shepherd|greyhound|collie|border collie|sheepdog|sheepdogs|mare|stallion|foal|gelding|bull|calf|calves|chook|chooks|magpie|crow|galah|galahs|lorikeet|emu|emus|wombat|echidna|platypus|goanna|camel|camels|donkey|alpaca|llama|ferret|guinea pig|mouse|mice|rat|rats|bees|fly|flies|mozzies|frog|frogs|crab|crabs)\b/i;
 const MAKE_VEH_ = /\b(holden|ford|toyota|nissan|mitsubishi|mazda|subaru|volkswagen|vw|kombi|mercedes|bmw|jeep|land rover|range rover|commodore|falcon|kingswood|monaro|hilux|land ?cruiser|corolla|valiant|chrysler|chevy|chevrolet|cadillac|mustang|porsche|ferrari|volvo|kia|hyundai|suzuki|isuzu|mack|kenworth)\s+(ute|utes|van|wagon|sedan|truck|ute|4wd|hatchback|coupe|convertible|panel van|station wagon|bus|tray|troopy)\b/i;
 const MORE_VEH_ = /\b(road train|semi-trailer|semitrailer|semi|quad bike|horse float|harvester|combine|tractor|trailer|ambulance|fire truck|police car|patrol car|paddy wagon|divvy van|hearse|limo|bus|coach|tram|train|campervan|motorhome|4wd|four-wheel drive|land ?cruiser|commodore|falcon|kingswood|holden|ute)\b/i;
@@ -201,7 +267,10 @@ function suggestScene(s, tx, ctx) {
     items.push(it);
     return it;
   };
-  const act = (tx && tx.action) ? tx.action.join("\n") : "";
+  const said = (tx && tx.action) ? tx.action.join("\n") : "";   // the action as written: for words on signs, inserts and sounds
+  // The action with everything that isn't really on screen blanked out: "not even a bird", "like a dog", "a photo of a horse"
+  const heard = [];
+  const act = (tx && tx.action) ? tx.action.map(function (a) { return REAL_(a, false, heard); }).join("\n") : "";
   const actLow = act.toLowerCase();
   const fw = s.fw || {};
   const words = function (id) { return fw[id] || []; };
@@ -209,16 +278,6 @@ function suggestScene(s, tx, ctx) {
   const heading = String(s.heading || "");
   const lastPart = heading.split(/\s+[-–—]\s+/).slice(1, -1).pop() || "";
   const isExt = /EXT/.test(String(s.ie || ""));
-  // Is this word in the action for real, not only in a picture of it ("a photograph of a girl on a horse")?
-  const realIn = function (w) {
-    const re = new RegExp("\\b" + escapeRe(w) + "\\b", "gi"); let m, any = false;
-    while ((m = re.exec(act)) !== null) {
-      any = true;
-      const before = act.slice(Math.max(0, m.index - 80), m.index);
-      if (!DEPICTED_.test(before)) return true;
-    }
-    return !any;   // not in the action at all (found in the heading): trust it
-  };
   // Whose is it? The nearest cast name before it in the same sentence
   const ownerBefore = function (text) {
     // "TGM's face" — trim the possessive so the name still matches the cast list
@@ -237,6 +296,7 @@ function suggestScene(s, tx, ctx) {
 
   // ---- Cast: breakdown.js's list, plus anyone in the cast named here in normal case ("Ellie sleeps", "Frank's hat")
   (s.cast || []).forEach(function (n) { add("cast", n, "in the scene", n); });
+  const actP = (tx && tx.action) ? tx.action.map(function (a) { return REAL_(a, true); }).join("\n") : "";
   Object.keys(ctx.cast).forEach(function (c) {
     if ((s.cast || []).indexOf(c) >= 0) return;
     const parts = c.split(/\s+/);
@@ -248,8 +308,8 @@ function suggestScene(s, tx, ctx) {
     const re = COMMON_NAME_.test(first)
       ? new RegExp("\\b(" + escapeRe(c) + "|" + tc + "(?=['’]s\\b|\\s+[a-z]+(?:s|ed)\\b))(?:['’]s)?\\b")
       : new RegExp("\\b(" + escapeRe(c) + "|" + tc + ")(?:['’]s)?\\b");
-    const m = re.exec(act);
-    if (m && !DEPICTED_.test(act.slice(Math.max(0, m.index - 80), m.index))) add("cast", c, "named in the action", m[1]);
+    const m = re.exec(actP);
+    if (m) add("cast", c, "named in the action", m[1]);
   });
   const minorHere = items.some(function (i) { return i.c === "cast" && ctx.cast[i.n] && ctx.cast[i.n].minor; });
 
@@ -260,7 +320,6 @@ function suggestScene(s, tx, ctx) {
     const g = gm[1].toLowerCase();
     if (/^(kids|children|teenagers|teens)$/.test(g) && minorHere) continue;
     const before = act.slice(Math.max(0, gm.index - 40), gm.index).toLowerCase();
-    if (DEPICTED_.test(act.slice(Math.max(0, gm.index - 80), gm.index))) continue;
     if (/\b(the|a)\s+(police|staff|crowd)\s*$/.test(before + g) && g === "police" && /\b(police (car|station|tape|uniform))/i.test(act.slice(gm.index, gm.index + 20))) continue;
     const nm = /(\b(?:a dozen|dozens of|hundreds of|thousands of|a handful of|a couple of|a few|a pair of|a group of|a crowd of|scores of|several|some|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|thirty|fifty|\d+))\s+(?:[a-z'\-]+\s+){0,1}$/.exec(before);
     let qty = 0;
@@ -277,21 +336,24 @@ function suggestScene(s, tx, ctx) {
   }
 
   // ---- What breakdown.js already flagged (its word lists know what doesn't count), checked in context here
-  const hasVeh = words("vehicles").some(realIn) || words("driving").length > 0 || MORE_VEH_.test(act);
+  const hasVeh = words("vehicles").length > 0 || words("driving").length > 0 || MORE_VEH_.test(act);
   const madeAll = {}; let mv0; const mre0 = new RegExp(MAKE_VEH_.source, "gi"); while ((mv0 = mre0.exec(act)) !== null) madeAll[mv0[2].toLowerCase()] = 1;
-  words("vehicles").forEach(function (w) { if (realIn(w) && !madeAll[w]) add("vehicles", mapWord(VEH_MAP_, w) || w, "“" + w + "”"); });
+  words("vehicles").forEach(function (w) { if (!madeAll[w]) add("vehicles", mapWord(VEH_MAP_, w) || w, "“" + w + "”"); });
   let vm; const makeRe = new RegExp(MAKE_VEH_.source, "gi"), madeOf = {};
-  while ((vm = makeRe.exec(act)) !== null) if (!DEPICTED_.test(act.slice(Math.max(0, vm.index - 80), vm.index))) { add("vehicles", vm[1] + " " + vm[2], "“" + vm[0] + "”", vm[0]); madeOf[vm[2].toLowerCase()] = 1; madeOf[vm[1].toLowerCase()] = 1; }
+  while ((vm = makeRe.exec(act)) !== null) { add("vehicles", vm[1] + " " + vm[2], "“" + vm[0] + "”", vm[0]); madeOf[vm[2].toLowerCase()] = 1; madeOf[vm[1].toLowerCase()] = 1; }
   const vre = new RegExp(MORE_VEH_.source, "gi");
-  while ((vm = vre.exec(act)) !== null) if (!madeOf[vm[1].toLowerCase()] && !DEPICTED_.test(act.slice(Math.max(0, vm.index - 80), vm.index))) add("vehicles", mapWord(VEH_MAP_, vm[1].toLowerCase()) || vm[1], "“" + vm[1] + "”");
+  while ((vm = vre.exec(act)) !== null) if (!madeOf[vm[1].toLowerCase()]) add("vehicles", mapWord(VEH_MAP_, vm[1].toLowerCase()) || vm[1], "“" + vm[1] + "”");
   if (words("driving").length) add("equipment", "Tow rig / process trailer", "driving scene");
-  const animals = words("animals").filter(function (w) { return realIn(w) && !/\b(dagwood|hot|corn|sausage roll)\s+dogs?\b/i.test(act.slice(Math.max(0, actLow.indexOf(w) - 9), actLow.indexOf(w) + w.length)); });
+  const animals = words("animals").filter(function (w) { return !/\b(dagwood|hot|corn|sausage roll)\s+dogs?\b/i.test(act.slice(Math.max(0, actLow.indexOf(w) - 9), actLow.indexOf(w) + w.length)); });
   let bm; const bre = new RegExp(BREED_.source, "gi");
-  while ((bm = bre.exec(act)) !== null) if (!DEPICTED_.test(act.slice(Math.max(0, bm.index - 80), bm.index))) animals.push(bm[1].toLowerCase());
+  while ((bm = bre.exec(act)) !== null) {
+    if (/^fl(y|ies)$/i.test(bm[1]) && !(/\b(a|the|dead|two|three|some|of|swats?|buzzing)\s+$/i.test(act.slice(Math.max(0, bm.index - 10), bm.index)) || /^\s+(buzz|crawl|swarm|land)/i.test(act.slice(bm.index + bm[0].length)))) continue;   // "the ball flies past"
+    if (/^mouse$/i.test(bm[1]) && /\b(computer|keyboard|laptop|clicks?|cursor|desktop)\b/i.test(act)) continue;
+    animals.push(bm[1].toLowerCase());
+  }
   animals.forEach(function (w) { add("animals", w, "“" + w + "”"); add("wrangler", singular(w) + " wrangler", "animal in scene"); });
   let firearm = false;
   words("weapons").forEach(function (w) {
-    if (!realIn(w)) return;
     if (/^rifles?$/.test(w) && /\brifl(es|ing|ed) (through|around|about|in)\b/i.test(act) && !new RegExp("\\b(a|the|his|her|their)\\s+(?:[a-z-]+\\s+)?" + w + "\\b", "i").test(act)) return;   // "rifles through a drawer"
     add("weapons", mapWord(WEAPON_MAP_, w) || w, "“" + w + "”");
     if (FIREARM_.test(w)) firearm = true;
@@ -328,26 +390,50 @@ function suggestScene(s, tx, ctx) {
     [/\b(leaps?|jumps?|vaults?|launches (?:himself|herself|themselves)|hurdles?)\s+(?:off|from|over|out of|through|across|down|onto|onto the|into the)\b/i, "Jump"],
     [/\b(chokes?|chokes? (?:him|her|them)|strangles?|throttles?|chokehold|headlock|pins? (?:him|her|them)|struggles? with|scuffles?|grapples?|wrestles?|brawl(?:s|ing)?|is (?:punched|slapped|kicked|shoved|dragged|bundled)|punches|shoves? (?:him|her|them) (?:down|against|into|back))\b/i, "Fight"],
     [/\b(is |gets |are )?(?:slammed|thrown|hurled|flung|knocked|smashed|rammed|pushed|shoved)\s+(?:against|into|across|through|down|out|back|over|to the (?:ground|floor))\b/i, "Impact / throw"],
-    [/\b(knocked (?:out|unconscious|cold|down|over)|drops? (?:to the (?:floor|ground)|like a stone)|collapses? (?:onto|to the)|trips? and falls|stumbles? and falls|topples?|tumbles?|plummets?|falls? (?:down|through|from|off|backwards|forwards|to the (?:ground|floor)|hard))\b/i, "Fall"],
+    [/\b(knocked (?:out|unconscious|cold|down|over)|drops? (?:to the (?:floor|ground)|like a stone)|collapses? (?:onto|to the)|trips? and falls|stumbles? and falls|topples?|tumbles?|plummets?|falls? (?:overboard|down|through|from|off|backwards|forwards|to the (?:ground|floor)|hard))\b/i, "Fall"],
     [/\b(hit by (?:a|the) (?:car|truck|ute|van|bus|bike|motorbike)|run over|struck by (?:a|the) (?:car|truck|ute|van)|slams? into|crashes? (?:into|through)|smashes? (?:into|through)|plough(?:s|ed)? (?:into|through))\b/i, "Vehicle / object impact"],
     [/\b(catches fire|on fire|set (?:alight|ablaze|on fire)|burst(?:s)? into flames|engulfed in flames|burning (?:man|woman|body))\b/i, "Fire gag (stunt)"],
     [/\b(held underwater|struggles underwater|drown(?:s|ing|ed)|thrashes in the water|pulled under)\b/i, "Water stunt"],
     [/\b(blown (?:back|off|across|apart)|thrown by the (?:blast|explosion)|explosion throws)\b/i, "Explosion reaction"],
     [/\b(shot (?:in|dead|through)|is shot|gets shot|takes a bullet|bullet (?:hits|tears|rips)|stabbed|is stabbed|gets stabbed|stabs)\b/i, "Hit reaction (stunt)"]
   ];
+  // Everyday versions of the same verbs: nobody needs a stunt coordinator to climb the stairs or fall into bed
+  const SOFT_ = "(?:the |a |an |his |her |their |some )?(?:[a-z\\-]+ ){0,2}?(?:bed|bunk|couch|sofa|lounge|armchair|chair|seat|stool|pillows?|mattress|cushions?|lap|arms|sleep|love|place|step|line|silence)\\b";
+  const EVERYDAY_ = {
+    "Climb / work at height": new RegExp("^\\w+ (?:back |up |down |slowly |quietly |straight |in |over )?(?:(?:out of|into|onto|off|aboard|up|down|under|to|in|from) )?(?:the |a |an |his |her |their |some )?(?:[a-z\\-]+ ){0,2}?(?:bed|bunk|covers|blankets|couch|sofa|car|ute|van|truck|taxi|cab|bus|boat|train|plane|seat|shower|bath|tub|pool|stairs?|staircase|stairwell|steps|porch|hill|path|track|saddle|chair|stool|bar|lap)\\b|^climbs? (?:in|out|aboard|inside)(?:[.,]| beside| next| and)", "i"),
+    "Jump": new RegExp("^\\w+ (?:up |down |back )?(?:into|onto|on|out of|off|over|across|down) (?:" + SOFT_ + "|(?:the |a |his |her )?(?:[a-z\\-]+ )?(?:car|ute|van|taxi|shower|puddles?|steps?|queue|conversation|details)\\b)", "i"),
+    "Fall": new RegExp("^\\w+ (?:back |down |forward |sideways |over |straight )?(?:into|onto|on|in|out of|from|to) (?:" + SOFT_ + "|pieces|grace|favou?r)", "i"),
+    "Fight": /^(?:struggles?|struggling|wrestles?|grapples?|scuffles?) with (?!(?:him|her|them|each other|one another|[A-Z])\b|(?:the|a|an|his|her|their|two) (?:[a-z\-]+ )?(?:man|men|woman|women|guards?|cops?|officers?|boys?|girls?|guy|thief|intruder|attacker|soldiers?|dog|figure|stranger|driver)\b)|^chokes? (?:back|up|on|down|out)\b|^punches (?:the (?:air|sky|horn|buttons?|accelerator|steering wheel)|in |out |a (?:code|number|button))/
+  };
+  // "a coat hangs from a hook", "the vase topples": a thing did it, not a person, an animal or a vehicle
+  const thingDidIt = function (at) {
+    const cl = act.slice(Math.max(0, at - 70), at).split(/[.,;:!?\n—–·]|\b(?:and|as|while|then|but|when)\b/).pop();
+    const m = /\b(?:a|an|the|his|her|their|its|some)\s+(?:[a-z'’\-]+\s+){0,2}?([a-z'’\-]+)\s+(?:(?:is|are|still|just|[a-z]+ly)\s+)?$/i.exec(cl) || /^\s*([A-Z]?[a-z]+s)\s+$/.exec(cl);
+    if (/^\s*(?:laundry|washing|clothes|hair|water|sand|dust|light|smoke|leaves|paper|rain|snow|silence)\s+$/i.test(cl)) return true;
+    if (!m) return false;
+    const w = m[1].toLowerCase();
+    if (/^(?:he|she|they|it|himself|herself|this|his|always)$/.test(w)) return false;
+    if (PROP_EXACT_().test(w) || FURN_EXACT_().test(w) || GARM_EXACT_().test(w)) return true;
+    return !(PEOPLE_WORD_.test(w) || ANIMAL_WORD_.test(w) || BREED_.test(w) || VEHICLE_WORD_.test(w) || MORE_VEH_.test(w) || ctx.castWord[w.toUpperCase()] || /(?:er|or|ist|ian|man|ee|bikes?|riders?|figure|body|bodies|victim|thief|killer|corpse|double|others?|pair|two|three|couple|group|friends?|mother|father|mum|dad|son|daughter|brother|sister|wife|husband|uncle|aunt|boss|chef|cook|nun|monk|king|queen|teen|twins?|patient|prisoner|suspect|agent|cowboy|clown|captain|sergeant|ghost|monster|robot|creature|alien)s?$/.test(w));
+  };
   STUNT_RULES_.forEach(function (r) {
     if (r[1] === "Impact / throw" && items.some(function (i) { return i.c === "stunts" && /throw|fall|tackle/i.test(i.n); })) return;
     if (r[1] === "Vehicle / object impact" && !hasVeh && !/\b(hit by|run over|struck by)\b/i.test(act)) return;
     if (r[1] === "Vehicle / object impact" && items.some(function (i) { return i.c === "stunts" && /crash|chase|driving/i.test(i.n); })) return;
-    const m = r[0].exec(act);
-    if (m && !DEPICTED_.test(act.slice(Math.max(0, m.index - 80), m.index)) && !/\b(video game|film|movie|tv|show|dream|imagines?)\b/i.test(act.slice(Math.max(0, m.index - 60), m.index))) add("stunts", r[1], "“" + m[0].trim() + "”", m[0].trim());
+    let m = null, x; const re = new RegExp(r[0].source, "gi");
+    while (!m && (x = re.exec(act)) !== null) {
+      if (EVERYDAY_[r[1]] && EVERYDAY_[r[1]].test(act.slice(x.index, x.index + 80))) continue;
+      if (EVERYDAY_[r[1]] && thingDidIt(x.index)) continue;
+      m = x;
+    }
+    if (m && !/\b(video game|film|movie|tv|show|dream|imagines?)\b/i.test(act.slice(Math.max(0, m.index - 60), m.index))) add("stunts", r[1], "“" + m[0].trim() + "”", m[0].trim());
   });
   if ((sm = /\b(shoots?|fires? (?:at|a|the|his|her)|opens fire|gunshots?|gunfire)\b/i.exec(act)) && !/\b(camera|photo|film|video|footage|shoots? (?:a )?(?:scene|film|movie|photo))/i.test(act.slice(sm.index, sm.index + 24))) {
     if (!items.some(function (i) { return i.c === "weapons"; })) add("weapons", "Firearm", "“" + sm[1] + "”", sm[1]);
     add("sfx", "Gunshot / muzzle flash", "“" + sm[1] + "”", sm[1]);
   }
   if ((sm = /\b(shot|stabbed|stabs|shoots) [^.!?]{0,40}\b(chest|leg|arm|shoulder|stomach|gut|head|back|neck|hand)\b|\bblood (?:sprays|spurts|splatters|splashes|pours|runs|seeps|soaks)\b/i.exec(act))) add("sfx", "Blood hit / squib", "“" + sm[0].trim() + "”", sm[0].trim());
-  if (/\b(bikes?|bicycles?|bmx|scooters?|skateboards?|skates)\b/i.test(act) && /\b(ride|rides|riding|rode|pedals?|cycles?|cycling|zooms?|races?|wheels?)\b/i.test(act)) { sm = /\b(bikes?|bicycles?|bmx|scooters?|skateboards?)\b/i.exec(act); if (sm && !DEPICTED_.test(act.slice(Math.max(0, sm.index - 80), sm.index))) add("vehicles", /bmx/i.test(sm[1]) ? "BMX" : /scooter/i.test(sm[1]) ? "Scooter" : /skate/i.test(sm[1]) ? "Skateboard" : "Bicycle", "“" + sm[1] + "”", sm[1]); }
+  if (/\b(bikes?|bicycles?|bmx|scooters?|skateboards?|skates)\b/i.test(act) && /\b(ride|rides|riding|rode|pedals?|cycles?|cycling|zooms?|races?|wheels?)\b/i.test(act)) { sm = /\b(bikes?|bicycles?|bmx|scooters?|skateboards?)\b/i.exec(act); if (sm) add("vehicles", /bmx/i.test(sm[1]) ? "BMX" : /scooter/i.test(sm[1]) ? "Scooter" : /skate/i.test(sm[1]) ? "Skateboard" : "Bicycle", "“" + sm[1] + "”", sm[1]); }
   if (items.some(function (i) { return i.c === "stunts"; })) { add("labor", "Stunt coordinator", "stunts in scene"); if (minorHere) add("labor", "Stunt double (child)", "child in a stunt"); }
   words("blood").forEach(function (w) {
     const n = mapWord(MAKEUP_FLAG_MAP_, w);
@@ -372,7 +458,7 @@ function suggestScene(s, tx, ctx) {
     if (/^monitors?$/.test(w) && /\b(heart|baby|patient|ecg|cardiac)\s+monitors?\b/i.test(act)) { add("setdress", "Heart monitor", "“" + (/\b(heart|baby|patient|ecg|cardiac)\s+monitors?\b/i.exec(act)[0]) + "”"); return; }
     add("art", mapWord(SCREEN_MAP_, w) || "Screen graphics", "“" + w + "”");
   });
-  const kidWords = words("minors").filter(realIn);
+  const kidWords = words("minors");
   if (minorHere || kidWords.length) add("labor", "Child chaperone", minorHere ? "child in the cast" : "child in scene");
   if (words("intimacy").length) { add("labor", "Intimacy coordinator", "intimate scene"); add("wardrobe", "Modesty garments", "intimate scene"); add("security", "Closed set", "intimate scene"); }
   if (words("water").length) { add("labor", "Water safety officer", "water work"); if (/\bunderwater\b/.test(actLow)) add("camera", "Underwater housing", "underwater"); }
@@ -383,13 +469,13 @@ function suggestScene(s, tx, ctx) {
   const graphics = {};
   const grRe = /\b(sign|banner|screen|headline|note|letter|letters|label|poster|card|tape|cassette|cassette tape|box|jar|bottle|file|folder|photo|photograph|envelope|placard|plaque|tag|ticket|form|statement|document|newspaper|envelope|envelopes|notice|telegram|text message|message|t-shirt|tattoo|board|whiteboard|blackboard|chalkboard|billboard|menu)\b[^.!?\n][^.!?\n,;]{0,30}?\b(reads|read|says|said|labell?ed|marked|stamped|printed with|that reads|which reads|reading|headlined|titled)\b\s*:?\s*["“]?([^"”\n]{1,60})/gi;
   let gr;
-  while ((gr = grRe.exec(act)) !== null) {
+  while ((gr = grRe.exec(said)) !== null) {
     const noun = gr[1].toLowerCase().replace(/^cassette$/, "cassette tape"), base = noun === "screen" ? (/\bphone\b/i.test(act) ? "Phone screen" : "Screen") : noun.charAt(0).toUpperCase() + singular(noun).slice(1);
     graphics[norm(singular(noun))] = 1;
     add("art", base + " (graphic)", "“" + clean(gr[0]).slice(0, 70) + "”", gr[1]);
   }
   let ins; const insRe = /(?:^|\n)\s*INSERT\s*[-–—:]\s*(?:THE\s+|A\s+|AN\s+|HIS\s+|HER\s+)?([A-Z][A-Z'’ \-]{1,30}?)\s*(?::|\.|$|\n)/g;
-  while ((ins = insRe.exec(act)) !== null) { const n = ins[1].trim().toLowerCase(); graphics[norm(n)] = 1; add("art", n.charAt(0).toUpperCase() + n.slice(1) + " (insert)", "“INSERT - " + ins[1].trim() + "”", ins[1].trim()); }
+  while ((ins = insRe.exec(said)) !== null) { const n = ins[1].trim().toLowerCase(); graphics[norm(n)] = 1; add("art", n.charAt(0).toUpperCase() + n.slice(1) + " (insert)", "“INSERT - " + ins[1].trim() + "”", ins[1].trim()); }
   if (/\bINSERT\b/.test(heading)) { const n = heading.replace(/^.*INSERT\s*[-–—:]?\s*/, "").toLowerCase().trim(); if (n) add("art", n.charAt(0).toUpperCase() + n.slice(1) + " (insert)", "insert shot"); }
 
   // ---- Props: things people handle ("picks up a SHOTGUN", "hands her a mug of tea", "finds a bank statement, a will and a tape")
@@ -489,7 +575,6 @@ function suggestScene(s, tx, ctx) {
       if (AMBIG_.test(w) && (m[2] || NUM_DET_.test(m[1]))) continue;
       if (/^(-|'s\b)/.test(act.slice(m.index + m[0].length))) continue;   // "phone-call", "the book's" -> skip compounds
       if (castWord[w.toUpperCase()] && /[A-Z]/.test(w.charAt(0))) continue;
-      if (DEPICTED_.test(act.slice(Math.max(0, m.index - 80), m.index)) && cat !== "props") continue;
       const mods = clean(m[2]).split(" ").filter(Boolean).map(function (x) { return x.toLowerCase(); });
       add(cat, nameOf(mods, w.toLowerCase()), why || ("“" + clean(m[0]).toLowerCase() + "”"), mods.concat([w]).join(" "));
     }
@@ -518,7 +603,6 @@ function suggestScene(s, tx, ctx) {
     if (/^(fan|fans)$/.test(w) && !/\b(ceiling|electric|desk|pedestal)\s+$/.test(act.slice(Math.max(0, fu.index - 12), fu.index + (fu[1] || "").length).toLowerCase())) continue;
     if (/^(table|tables|chair|chairs|bed)$/.test(w) && /^\s*(?:of|is|was|turns)\b/.test(act.slice(fu.index + fu[0].length))) continue;
     if (/^(swing|lounge|bench|record|organ|till|bath|shower|portrait|painting|mirror)$/.test(w) && /^(to|will|can|she|he|they|i)$/.test(pre)) continue;
-    if (DEPICTED_.test(act.slice(Math.max(0, fu.index - 80), fu.index))) continue;
     if (/^swing$/.test(w) && /\b(full|in)\s+$/.test(act.slice(Math.max(0, fu.index - 8), fu.index + (fu[1] || "").length) + " ")) continue;
     if (/^(neon sign)$/.test(w)) continue;
     const nm = nameOf(pre ? [pre] : [], w);
@@ -534,7 +618,7 @@ function suggestScene(s, tx, ctx) {
 
   // ---- Wardrobe: "wearing a red dress", "in her school uniform", "a too-big Akubra hat and gumboots" — and whose it is
   const ADJW = "(?:(?!(?:in|on|at|the|a|an|and|with|of|to|by)\\b)[a-z'’\\-]+\\s+)";
-  const gRe = new RegExp("\\b(?:wearing|wears|wore|dressed in|clad in|changes into|puts on|pulls on|in)\\s+(?:" + DET + "\\s+)?(" + ADJW + "{0,2}?)(" + GARMENT_ + ")\\b", "gi");
+  const gRe = new RegExp("\\b(?:wearing|wears|wore|dressed in|clad in|changes into|puts on|pulls on|throws on|slips on|shrugs on|slips into|in)\\s+(?:" + DET + "\\s+)?(" + ADJW + "{0,2}?)(" + GARMENT_ + ")\\b", "gi");
   // "…outfit with chaps, a cowboy hat, aviators, and a brown jacket": one costume described as a list
   const gMore = new RegExp("^(?:\\s*,\\s*|\\s+and\\s+|\\s*,\\s*and\\s+|\\s+with\\s+)(?:" + DET + "\\s+)?(" + ADJW + "{0,2}?)(" + GARMENT_ + ")\\b", "i");
   sentences.forEach(function (senRaw) {
@@ -576,11 +660,13 @@ function suggestScene(s, tx, ctx) {
 
   // ---- Sounds: "we hear a dog bark", "the sound of sirens", a phone that rings
   const hRe = /\b(?:we hear|hear|hears|the sound of|sound of|noise of)\s+((?:(?:a|an|the|some|distant|faint|muffled|loud|low|sudden|soft|far-off)\s+)*)([a-z'\-]+(?:\s+[a-z'\-]+)?)/gi;
-  let hm; while ((hm = hRe.exec(act)) !== null) {
+  let hm; while ((hm = hRe.exec(said)) !== null) {
+    if (/\b(?:no|not|never|nobody|without|n['’]t)\s+(?:[a-z]+\s+){0,2}$/i.test(said.slice(Math.max(0, hm.index - 30), hm.index))) continue;   // "no sound of the sea"
     const w = hm[2].toLowerCase().replace(/\s+(in|on|at|from|of|and|as|outside|inside|behind|nearby|somewhere|softly|loudly|quietly|again)$/, "");
     if (/^(him|her|them|it|something|nothing|someone|footsteps? approaching|you|me|us|his|her|their)\b/.test(w)) { if (/footstep/.test(w)) add("sound", "Footsteps", "“" + w + "”"); continue; }
     add("sound", w, "“" + clean(hm[0]).toLowerCase() + "”", hm[2]);
   }
+  heard.forEach(function (w) { add("sound", w, "“" + w.toLowerCase() + "” (out of shot)", w.split(" ")[0].toLowerCase()); });
   if ((sm = /\b(phone|landline|mobile)\s+(rings|buzzes|vibrates|pings|chimes)\b/i.exec(act))) add("sound", "Phone " + (/ring/i.test(sm[2]) ? "ring" : "buzz") + " (playback)", "“" + sm[0] + "”", sm[0]);
   if ((sm = /\b(monitor|alarm|timer|microwave|machine)\s+(beeps|beeping|bleeps|blares|sounds)\b/i.exec(act))) add("sound", nice(sm[1]) + " beeps (playback)", "“" + sm[0] + "”", sm[0]);
 
@@ -801,8 +887,18 @@ function build(doc, bd, store) {
     });
   })();
 
+  // Some suggestions only come along with another one: a dog brings a dog wrangler, a gun an armourer. Take the dog out and its wrangler goes too.
+  const BRINGS_ = [[/^wrangler\|/, "animals"], [/^(?:labor\|armourer|security\|weapons safety)$/, "weapons"], [/^labor\|(?:stunt coordinator|stunt double \(child\))$/, "stunts"]];
+  const broughtBy = function (k, list) {   // the suggestions in this scene that brought k along
+    const b = BRINGS_.filter(function (r) { return r[0].test(k); })[0]; if (!b) return [];
+    return list.filter(function (x) {
+      if (x.c !== b[1]) return false;
+      return b[1] !== "animals" || k === key("wrangler", singular(norm(x.n).split(" ").pop()) + " wrangler");
+    });
+  };
+
   const scenes = bds.map(function (s, i) {
-    const sk = sceneKey(s), meta = smeta[sk] || {}, offs = {};
+    const sk = sceneKey(s), meta = smeta[sk] || {}, offs = {}, gone = {};
     (off[sk] || []).forEach(function (k) { offs[resolve(alias, k)] = 1; offs[k] = 1; });
     const per = {}, hits = {}, src = {}, qty = {};
     // hits: the words to colour for each element in this scene; src: found automatically, tagged by hand, or both
@@ -814,8 +910,12 @@ function build(doc, bd, store) {
       src[e.key] = src[e.key] && src[e.key] !== how ? "both" : how;
       return true;
     };
+    const out = function (k) { const r = resolve(alias, k); return !!(offs[k] || offs[r] || drop[k] || drop[r]); };
+    const byHand = function (cat) { return (tags[sk] || []).some(function (t) { return t && t.c === cat; }); };
     sugg[i].forEach(function (it) {
-      if (offs[it.k] || offs[resolve(alias, it.k)]) return;
+      if (out(it.k)) { gone[it.k] = 1; return; }
+      const from = broughtBy(it.k, sugg[i]);
+      if (from.length && from.every(function (x) { return out(x.k); }) && !byHand(from[0].c)) { gone[it.k] = 1; return; }
       const e = touch(it.k, it.c, it.n, s.n, s.eighths, true, it.why);
       if (put(e, it.q, "auto")) {
         if (it.qty && e) qty[e.key] = Math.max(qty[e.key] || 0, it.qty);
@@ -825,7 +925,7 @@ function build(doc, bd, store) {
     });
     // Named again in a later scene: the same prop, so it belongs on that scene's list too
     (function () {
-      const tx = txOf(s, i), said = (tx.action || []).concat(tx.talk || []).join(" ");
+      const said = (txOf(s, i).action || []).map(function (a) { return REAL_(a); }).join(" ");   // talking about it doesn't put it in the scene
       if (!said) return;
       carry.forEach(function (c) {
         if (offs[c.k] || (per[c.c] || []).indexOf(c.k) >= 0) return;
@@ -838,7 +938,7 @@ function build(doc, bd, store) {
         put(e, [m[0]], "auto");
       });
     })();
-    (tags[sk] || []).forEach(function (t) { if (!t || !CAT[t.c] || !clean(t.n)) return; put(touch(key(t.c, t.n), t.c, t.c === "cast" ? clean(t.n).toUpperCase() : clean(t.n).charAt(0).toUpperCase() + clean(t.n).slice(1), s.n, s.eighths, false, "tagged"), Array.isArray(t.q) && t.q.length ? t.q : [clean(t.n)], "hand"); });
+    (tags[sk] || []).forEach(function (t) { if (!t || !isCat(t.c) || !clean(t.n)) return; put(touch(key(t.c, t.n), t.c, t.c === "cast" ? clean(t.n).toUpperCase() : clean(t.n).charAt(0).toUpperCase() + clean(t.n).slice(1), s.n, s.eighths, false, "tagged"), Array.isArray(t.q) && t.q.length ? t.q : [clean(t.n)], "hand"); });
     Object.keys(per).forEach(function (c) { per[c].sort(function (a, b) { return c === "cast" ? ((els[a].no || 999) - (els[b].no || 999)) : els[a].name.localeCompare(els[b].name); }); });
     const d = days[i] || {};
     const estAuto = estimate(s);
@@ -848,7 +948,7 @@ function build(doc, bd, store) {
       day: clean(meta.day) || d.label || "", dayAuto: !clean(meta.day), storyDay: d.day || 1, flash: !!d.flash, playback: !!d.playback,
       est: Number(meta.est) > 0 ? Math.round(Number(meta.est)) : estAuto, estAuto: !(Number(meta.est) > 0),
       unit: clean(meta.unit) || "Main", note: clean(meta.note), dir: clean(meta.dir), mute: Array.isArray(meta.mute) ? meta.mute.map(String) : (meta.mute && typeof meta.mute === "object" ? Object.keys(meta.mute).map(function (i) { return String(meta.mute[i]); }) : []),
-      env: (Array.isArray(meta.env) ? meta.env : (meta.env && typeof meta.env === "object" ? Object.keys(meta.env).map(function (i) { return meta.env[i]; }) : [])).map(String).filter(function (k) { return ENV_KEYS_.indexOf(k) >= 0; }), els: per, hits: hits, src: src, qty: qty,
+      env: (Array.isArray(meta.env) ? meta.env : (meta.env && typeof meta.env === "object" ? Object.keys(meta.env).map(function (i) { return meta.env[i]; }) : [])).map(String).filter(function (k) { return ENV_KEYS_.indexOf(k) >= 0; }), gone: Object.keys(gone), els: per, hits: hits, src: src, qty: qty,
       count: Object.keys(per).reduce(function (a, c) { return a + per[c].length; }, 0)
     };
   });
@@ -904,7 +1004,7 @@ function build(doc, bd, store) {
 
   // Elements in a category, most-used first (cast by cast number)
   const byCat = {};
-  CATS.forEach(function (c) { byCat[c.id] = []; });
+  Object.keys(CAT).forEach(function (c) { byCat[c] = []; });
   Object.keys(els).forEach(function (k) { const e = els[k]; e.scenes.sort(function (a, b) { return a - b; }); byCat[e.cat].push(k); });
   // Hero props: written in CAPS, or handled in three or more scenes — they need doubles and continuity care
   Object.keys(els).forEach(function (k) {
@@ -926,10 +1026,20 @@ function build(doc, bd, store) {
   // the script's character name -> its ID number, for the Sheets (Budget, Day Out of Days, call sheets)
   const castNos = {};
   (bd.cast || []).forEach(function (c) { const k0 = key("cast", c.name), e = els[resolve(alias, k0)]; const n = (e && e.cat === "cast" && e.no) || castNo[k0]; if (n) castNos[c.name] = n; });
-  return { cats: CATS, scenes: scenes, elements: els, byCat: byCat, castNos: castNos, nos: scenes.map(function (s) { return s.sno; }),
+  return { cats: CATS.slice(), own: CAT_ALL.filter(function (c) { return c.own && !c.removed; }), scenes: scenes, elements: els, byCat: byCat, castNos: castNos, nos: scenes.map(function (s) { return s.sno; }),
     totals: { scenes: scenes.length, elements: Object.keys(els).length, eighths: scenes.reduce(function (a, s) { return a + (s.eighths || 0); }, 0), est: scenes.reduce(function (a, s) { return a + s.est; }, 0) } };
 }
 
+// The same breakdown without the hidden categories: what the screens draw. Scheduling and the budget use the full one, so hiding a
+// category never changes a shoot day or a cost.
+function view(b) {
+  const hid = {}; Object.keys(CAT).forEach(function (c) { if (CAT[c].hidden) hid[c] = 1; });
+  if (!Object.keys(hid).length) return b;
+  const pick = function (o, ok) { const out = {}; Object.keys(o).forEach(function (k) { if (ok(k)) out[k] = o[k]; }); return out; };
+  const els = pick(b.elements, function (k) { return !hid[b.elements[k].cat]; });
+  return Object.assign({}, b, { elements: els, byCat: pick(b.byCat, function (c) { return !hid[c]; }), totals: Object.assign({}, b.totals, { elements: Object.keys(els).length }),
+    scenes: b.scenes.map(function (s) { const e = pick(s.els, function (c) { return !hid[c]; }); return Object.assign({}, s, { els: e, count: Object.keys(e).reduce(function (a, c) { return a + e[c].length; }, 0) }); }) });
+}
 
 // ---------- Feed the breakdown into scheduling (the element sheets are the one source of truth) ----------
 // Returns a copy of the script analysis (breakdown.js) where each scene's cast and flags follow the elements,
@@ -940,6 +1050,7 @@ function build(doc, bd, store) {
 //   needs  = { category: [element names] } for everything except cast
 //   specials = element keys that need booking (animals, stunts, vehicles, effects, hero props, equipment…)
 const NEED_FLAG_ = { animals: "animals", wrangler: "animals", stunts: "stunts", vehicles: "vehicles", weapons: "weapons", sfx: "sfx", mfx: "sfx", vfx: "vfx" };
+const ROLE_FLAG_ = { driving: key("equipment", "Tow rig / process trailer"), minors: key("labor", "Child chaperone"), water: key("labor", "Water safety officer"), intimacy: key("labor", "Intimacy coordinator"), drone: key("camera", "Drone") };
 const SPECIAL_ = { animals: 1, wrangler: 1, stunts: 1, vehicles: 1, weapons: 1, sfx: 1, mfx: 1, vfx: 1, equipment: 1, camera: 1, security: 1, labor: 1 };
 function enrich(bd, model, store, opts) {
   if (!bd || !model) return bd;
@@ -956,7 +1067,7 @@ function enrich(bd, model, store, opts) {
     const here = {}; (els.cast || []).forEach(function (k) { here[k] = 1; });
     const cast = (bd.cast || []).map(function (c) { return c.name; }).filter(function (n) { return here[resolve(alias, key("cast", n))]; });
     const flags = (s.flags || []).slice(), removed = {};
-    (off[sk] || []).forEach(function (k) { removed[String(k).split("|")[0]] = 1; });
+    (off[sk] || []).concat(m.gone || []).forEach(function (k) { removed[String(k).split("|")[0]] = 1; });   // taken out of this scene, or everywhere
     Object.keys(NEED_FLAG_).forEach(function (c) {
       const f = NEED_FLAG_[c], has = (els[c] || []).length > 0, i = flags.indexOf(f);
       const ignored = fst[f] === "ignore" || fst[f + "@" + s.id] === "ignore";
@@ -968,17 +1079,33 @@ function enrich(bd, model, store, opts) {
       const i = flags.indexOf(f);
       if (!has && gone && i >= 0) flags.splice(i, 1);
     });
+    // Flags with no category of their own go when the one tag that stands for them is taken out. A child in the cast keeps the
+    // children flag whatever is tagged: that one is the law, not a guess.
+    const unflag = function (f) { const i = flags.indexOf(f); if (i >= 0) flags.splice(i, 1); };
+    const isGone = function (k) { return (m.gone || []).indexOf(k) >= 0 && (els[k.split("|")[0]] || []).indexOf(resolve(alias, k)) < 0; };
+    Object.keys(ROLE_FLAG_).forEach(function (f) {
+      if (f === "minors" && ((s.fw && s.fw.minors) || []).some(function (w) { return /^character /.test(w); })) return;
+      if (isGone(ROLE_FLAG_[f])) unflag(f);
+    });
+    if (removed.music && !(els.music || []).length) unflag("music");
+    if (removed.makeup && !(els.makeup || []).length) unflag("blood");
+    const bg = removed.background && !(els.background || []).length ? "None" : s.bg;
     // the sheet's own numbers travel with the scene: the plan's timetable uses Est. minutes; story day, BG count and notes go to the schedule
     let bgN = 0; (els.background || []).forEach(function (k) { bgN += (m.qty && m.qty[k]) || 0; });
-    return Object.assign({}, s, { cast: cast, ocast: s.cast || [], flags: flags, needs: needs, specials: specials,
+    return Object.assign({}, s, { cast: cast, ocast: s.cast || [], flags: flags, oflags: s.flags || [], bg: bg, obg: s.bg, needs: needs, specials: specials,
       est: m.est, estAuto: m.estAuto, catEls: els, env: Array.isArray(m.env) ? m.env.slice() : [], storyDay: m.day, syn: m.syn, note: m.note, dir: m.dir, bgN: bgN, castNo: (els.cast || []).map(function (k) { return model.elements[k].no; }).filter(Boolean).sort(function (a, b) { return a - b; }) });
   });
   return Object.assign({}, bd, { scenes: scenes, fromElements: true });
 }
 
 // ---------- What the Schedule sheet and call sheets receive (Code.gs reads this as `breakdown`) ----------
-function sheetPayload(model) {
-  const scenes = {}, els = [];
+// en = enrich()'s result: each scene also says which flags, cast and crowd are left once people's corrections are in
+// (f, c, b), so the budget is worked out from the tags on the Breakdown and not from a second reading of the script.
+// Beside them go what the script itself gave (f0, c0, b0) and a stamp of the scene's text (t): the budget only takes what people
+// changed, and only for a scene whose text is still the one this page read. A page left open on an older script changes nothing.
+function sheetPayload(model, en) {
+  const scenes = {}, els = [], after = {};
+  ((en && en.scenes) || []).forEach(function (s) { after[sceneKey(s)] = s; });
   model.scenes.forEach(function (m) {
     const e = {};
     Object.keys(m.els).forEach(function (c) {
@@ -990,19 +1117,24 @@ function sheetPayload(model) {
       });
     });
     scenes[m.key] = { n: m.n, sno: m.sno, syn: m.syn, day: m.day, est: m.est, unit: m.unit, note: m.note, e: e };
+    const a = after[m.key]; if (a) { Object.assign(scenes[m.key], { t: a.tx || "", f: (a.flags || []).slice(), f0: (a.oflags || []).slice(), c: (a.cast || []).slice(), c0: (a.ocast || []).slice(), b: a.bg || "", b0: a.obg || "" }); }
   });
   Object.keys(model.elements).forEach(function (k) {
     const x = model.elements[k];
     els.push({ c: x.cat, n: x.name, sc: x.scenes.slice(), note: x.note || "", h: x.hero ? 1 : 0 });
   });
-  return { v: 1, cats: model.cats.map(function (c) { return [c.id, c.label, c.color]; }), scenes: scenes, els: els };
+  // cats: the ones shown, in the project's order (hidden ones still have their elements above, because the budget counts them)
+  // own: the project's own categories, with what each does in the call sheets' day needs and the budget
+  const out = { v: 1, cats: model.cats.map(function (c) { return [c.id, c.label, c.color]; }), scenes: scenes, els: els };
+  if (model.own && model.own.length) out.own = model.own.map(function (c) { return { id: c.id, l: c.label, d: c.needs ? 1 : 0, b: c.budget }; });
+  return out;
 }
 
 // ---------- Store edits (pure: each returns a new store) ----------
 function copy(st) { return JSON.parse(JSON.stringify(st && typeof st === "object" ? st : {})); }
 function tag(st, sk, cat, name, quote) {
   st = copy(st); name = clean(name).slice(0, 60);
-  if (!CAT[cat] || !name) return st;
+  if (!isCat(cat) || !name) return st;
   const k = key(cat, name), q = clean(quote).slice(0, 80);
   st.tags = st.tags || {}; const list = st.tags[sk] = st.tags[sk] || [];
   let t = null;
@@ -1029,7 +1161,7 @@ function undrop(st, k) { st = copy(st); st.drop = (st.drop || []).filter(functio
 // Rename and/or move to another category. Renaming onto an existing element merges them.
 function rename(st, k, cat, name) {
   st = copy(st); name = clean(name).slice(0, 60);
-  if (!CAT[cat] || !name) return st;
+  if (!isCat(cat) || !name) return st;
   const to = key(cat, name);
   st.alias = st.alias || {}; st.names = st.names || {};
   if (to !== k) {
@@ -1119,7 +1251,7 @@ function toRemote(st) {
   const out = {};
   Object.keys(st.tags || {}).forEach(function (sk) {
     (st.tags[sk] || []).forEach(function (t) {
-      if (!t || !CAT[t.c] || !clean(t.n)) return;
+      if (!t || !isCat(t.c) || !clean(t.n)) return;
       const v = { c: t.c, n: clean(t.n).slice(0, 60) };
       if (Array.isArray(t.q) && t.q.length) v.q = t.q.slice(0, 6).map(function (x) { return String(x).slice(0, 80); });
       ((out.tags = out.tags || {})[encKey(sk)] = out.tags[encKey(sk)] || {})[encKey(key(t.c, t.n))] = v;
@@ -1138,7 +1270,7 @@ function fromRemote(r) {
   const obj = function (x) { return x && typeof x === "object" ? x : {}; };
   Object.keys(obj(r.tags)).forEach(function (sk) {
     const list = Object.keys(obj(r.tags[sk])).map(function (ek) {
-      const t = obj(r.tags[sk][ek]); if (!CAT[t.c] || !clean(t.n)) return null;
+      const t = obj(r.tags[sk][ek]); if (!isCat(t.c) || !clean(t.n)) return null;
       const v = { c: t.c, n: clean(t.n) };
       const q = Array.isArray(t.q) ? t.q : Object.keys(obj(t.q)).map(function (i) { return t.q[i]; });   // Firebase can return arrays as objects
       if (q.length) v.q = q.map(String);
@@ -1443,7 +1575,7 @@ function continuity(doc, bd, b) {
   return found.sort(function (a, c) { return rank[a.sev] - rank[c.sev] || (parseInt(a.scenes[0], 10) || 0) - (parseInt(c.scenes[0], 10) || 0); });
 }
 
-const api = { CATS: CATS, continuity: continuity, CAT: CAT, build: build, enrich: enrich, sheetPayload: sheetPayload, suggestScene: suggestScene, sceneTexts: sceneTexts, storyDays: storyDays, estimate: estimate,
+const api = { CATS: CATS, CATS_AT: CATS_AT, BUDGET_AREAS: BUDGET_AREAS, BUDGET_PER: BUDGET_PER, isCat: isCat, setCats: setCats, allCats: allCats, catList: catList, newCat: newCat, moveCat: moveCat, view: view, continuity: continuity, CAT: CAT, build: build, enrich: enrich, sheetPayload: sheetPayload, suggestScene: suggestScene, sceneTexts: sceneTexts, storyDays: storyDays, estimate: estimate,
   key: key, norm: norm, display: display, sceneKey: sceneKey, resolve: resolve,
   tag: tag, untag: untag, drop: dropEl, undrop: undrop, rename: rename, merge: merge, unmerge: unmerge, setNote: setNote, setHero: setHero, setCastNo: setCastNo, clearCastNos: clearCastNos, setScene: setScene,
   report: report, csv: csv, fmtEighths: fmtEighths, sceneNos: sceneNos, sceneNo: sceneNo,
