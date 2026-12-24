@@ -1044,11 +1044,11 @@ body.collab .navItem[data-view="unfiled"], body.collab .selBar, body.collab .sid
   const ownLock = (f) => (lib.locks && lib.locks[f.id]) || "";
   const folderLock = (fid) => (fid && lib.folderLocks && lib.folderLocks[fid]) || "";
   const lockOf = (f) => { const a = ownLock(f), b = folderLock(folderOf(f.id)); return RANK[b] > RANK[a] ? b : a; };
-  const LOCK_TXT = { "": "Team can edit", view: "Team can only view", "private": "Private" };
+  const LOCK_TXT = { "": "Team can edit", view: "Team can only view", "private": "Only me" };
   function sharedBadge(f){
     const l = lockOf(f);
     const fromFolder = l && l !== ownLock(f);
-    if(l === "private") return `<span class="lockIco" title="Only its owners can open this${fromFolder ? " (set on its folder)" : ""}">${ICON.lock}Private</span>`;
+    if(l === "private") return `<span class="lockIco" title="Only you can see this${fromFolder ? " (set on its folder)" : ""}">${ICON.lock}Only me</span>`;
     if(l === "view") return `<span class="lockIco view" title="The team can read it but not change it${fromFolder ? " (set on its folder)" : ""}">${ICON.eye}View only</span>`;
     return "";
   }
@@ -1069,7 +1069,7 @@ body.collab .navItem[data-view="unfiled"], body.collab .selBar, body.collab .sid
       await withAuth(() => apiPost(Object.assign({ action: "setlock", lock: v }, isF ? { folderId: id } : { fileId: id })));
       lsSet(LIB_KEY, JSON.stringify(lib));
       const what = isF ? "Folder" : "Script";
-      toast(v === "private" ? `${what}: private. Only you and the owners of ${isF ? "each script's" : "its"} project can open ${isF ? "what's in it" : "it"}` : v === "view" ? `${what}: the team can only view` : `${what}: the team can edit`);
+      toast(v === "private" ? `${what}: only you can see it` : v === "view" ? `${what}: the team can only view` : `${what}: the team can edit`);
     }catch(err){
       put(prev); render();
       toast(/unknown action|not supported/i.test(err.message || "") ? "Update your Google script first (new Code.gs)." : (err.message || "Couldn't change the lock."));
@@ -1146,7 +1146,7 @@ body.collab .navItem[data-view="unfiled"], body.collab .selBar, body.collab .sid
       const n = count(fo.id);
       const t = document.createElement("div");
       t.className = "fTile"; t.tabIndex = 0; t.setAttribute("role", "button"); t.dataset.folder = fo.id;
-      t.innerHTML = `<span class="ficon">${lockIcon(folderLock(fo.id)) || ICON.folder}</span><span class="ftxt"><div class="fname" title="${esc(fo.name)}">${esc(fo.name)}</div><div class="fcount">${n} script${n === 1 ? "" : "s"}${folderLock(fo.id) ? ` · ${folderLock(fo.id) === "private" ? "Private" : "View only"}` : ""}</div></span><button class="iconBtn" title="Folder options" aria-label="Folder options">${ICON.dots}</button>`;
+      t.innerHTML = `<span class="ficon">${lockIcon(folderLock(fo.id)) || ICON.folder}</span><span class="ftxt"><div class="fname" title="${esc(fo.name)}">${esc(fo.name)}</div><div class="fcount">${n} script${n === 1 ? "" : "s"}${folderLock(fo.id) ? ` · ${folderLock(fo.id) === "private" ? "Only me" : "View only"}` : ""}</div></span><button class="iconBtn" title="Folder options" aria-label="Folder options">${ICON.dots}</button>`;
       t.addEventListener("click", (e) => {
         if(e.target.closest(".iconBtn")){ e.stopPropagation(); openFolderMenu(e.target.closest(".iconBtn"), fo.id); return; }
         setView(fo.id);

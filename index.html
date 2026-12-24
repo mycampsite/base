@@ -572,25 +572,22 @@ try { var s0 = JSON.parse(localStorage.getItem("Camp_HUB_SESSION_V1") || "null")
 } catch (_e) {}
 </script>
 
-<script src="breakdown.js?v=1" defer></script>
-<script src="production.js?v=8" defer></script>
+<script src="breakdown.js" defer></script>
+<script src="production.js?v=7" defer></script>
 <script src="shottime.js?v=3" defer></script>
-<script src="elements.js?v=8" defer></script>
-<script src="prodpanel.js?v=18" defer></script>
-<script src="bdcats.js?v=1" defer></script>
-<script src="bdpanel.js?v=24" defer></script>
+<script src="elements.js?v=7" defer></script>
+<script src="prodpanel.js?v=17" defer></script>
+<script src="bdpanel.js?v=23" defer></script>
 <script src="board.js?v=3" defer></script>
-<script src="boardpanel.js?v=6" defer></script>
-<script src="shotkeys.js?v=1" defer></script>
-<script src="bin.js?v=1" defer></script>
-<script src="layouts.js?v=5" defer></script>
+<script src="boardpanel.js?v=5" defer></script>
+<script src="layouts.js?v=4" defer></script>
 <script src="ideas.js?v=1" defer></script>
-<script src="ideaspanel.js?v=2" defer></script>
+<script src="ideaspanel.js?v=1" defer></script>
 <script src="docscards.js?v=4" defer></script>
 <script src="budgetadd.js?v=1" defer></script>
-<script src="calendar.js?v=3" defer></script>
-<script src="backup.js?v=4" defer></script>
-<script src="restore.js?v=3" defer></script>
+<script src="calendar.js?v=2" defer></script>
+<script src="backup.js?v=3" defer></script>
+<script src="restore.js?v=2" defer></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithPopup, signInWithCredential, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -700,7 +697,7 @@ const GLYPH = {
   docs: `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>`
 };
 const glyphSvg = (k, px) => `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${GLYPH[k]}</svg>`;
-const ICON = { bin: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-9 0 1 13h10l1-13"/></svg>` };
+const ICON = {};
 ["scripts", "storyboard", "treatment"].forEach(k => {
   ICON[k] = `<svg viewBox="0 0 44 44"><rect width="44" height="44" rx="10" fill="rgba(255,255,255,.07)"/><g transform="translate(10 10)" fill="none" stroke="#ececf0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${GLYPH[k]}</g></svg>`;
 });
@@ -720,8 +717,6 @@ const sortedIds = () => liveIds().sort((a, b) => (projects[a].name || "").locale
 // A project can have several owners: the role on your member entry decides (the "owner" field is just the original creator)
 const memberRole = p => (p && me && p.members && p.members[me.uid] && p.members[me.uid].role) || "";
 const isOwner = p => !!me && !!p && (memberRole(p) === "owner" || (!memberRole(p) && p.owner === me.uid));
-// Sync, docs, call sheets, budget lines and adding scripts: owners and editors (the Google scripts check the same)
-const canWork = p => myRole(p) !== "viewer";
 const myRole = p => isOwner(p) ? "owner" : (memberRole(p) || "viewer");
 const GONE_KEY = "Camp_HUB_GONE_V1";
 let gone = new Set(); try { gone = new Set(JSON.parse(lsGet(GONE_KEY) || "[]")); } catch (_e) {}
@@ -1110,7 +1105,7 @@ async function loadCamp() {
     const fresh = {};
     for (const f of (res.files || res.items || [])) {
       const id = String(f.id || f.fileId || ""); if (!id) continue;
-      fresh[id] = { id, name: String(f.name || "").replace(/\.json$/i, ""), modified: String(f.modified || f.modifiedTime || ""), tp: f.tp || {}, pages: Number(f.pages || (f.tp && f.tp.pages) || 0) || 0, hasStoryboard: !!f.hasStoryboard, hasTreatment: !!f.hasTreatment, sbTo: String(f.sbTo || "") };
+      fresh[id] = { id, name: String(f.name || "").replace(/\.json$/i, ""), modified: String(f.modified || f.modifiedTime || ""), tp: f.tp || {}, pages: Number(f.pages || (f.tp && f.tp.pages) || 0) || 0, hasStoryboard: !!f.hasStoryboard, hasTreatment: !!f.hasTreatment };
     }
     RIP.files = fresh; saveFilesCache();
     RIP.state = "ok";
@@ -1363,7 +1358,7 @@ const TOOL = {
 };
 const HINT = {
   scripts: "",
-  storyboard: "Start a storyboard on its own, or from a script. One started on its own can be attached to a script later.",
+  storyboard: "Start a storyboard on its own, or from a script. Either way it stays linked to its script.",
   treatment: "Each script has its own treatment deck, built from the screenplay."
 };
 // Does this script have its storyboard / treatment yet? (Scripts tab: every script counts.)
@@ -1372,16 +1367,14 @@ function renderList(p) {
   const pane = $("listPane"), tab = current.tab, ids = scriptIds(p), owner = isOwner(p), role = myRole(p), canEdit = role !== "viewer";
   const NOUN = { scripts: "script", storyboard: "storyboard", treatment: "treatment" }[tab];
   // A storyboard no longer waits for a Shot List export, so editors can start one for a script that's already here
-  // or make a new script and link one from the library
-  const canNew = canEdit;
-  const linkB = (tab === "scripts" && canEdit) ? `<button class="btn" type="button" data-act="link" title="Add a script from your library to this project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span class="lbl">Link script</span></button>` : "";
-  // Deleted storyboards wait in the Bin (bin.js) until someone puts them back
-  const binB = tab === "storyboard" && canEdit ? `<button class="btn" type="button" data-act="bin" title="Deleted storyboards. Put one back, just as it was">${ICON.bin}<span class="lbl">Bin</span></button>` : "";
+  // (a brand-new blank one also makes and links a script, which is the owner's to do); treatments likewise
+  const canNew = tab === "storyboard" ? (owner || canEdit) : tab === "treatment" ? canEdit : owner;
+  const linkB = (tab === "scripts" && owner) ? `<button class="btn" type="button" data-act="link" title="Add a script from your library to this project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span class="lbl">Link script</span></button>` : "";
   const newBtn = cls => `<button class="btn ${cls}" type="button" data-act="blank"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">New ${NOUN}</span></button>`;
   if (!ids.length) {
-    pane.innerHTML = `<div class="emptyBox"><b>No ${NOUN} in this project yet</b><p>${canEdit
+    pane.innerHTML = `<div class="emptyBox"><b>No ${NOUN} in this project yet</b><p>${owner
       ? (tab === "scripts" ? "Start a blank script, or link one from your library." : tab === "storyboard" ? "Start a blank storyboard. You don't need a script first: add scenes and draw, and write or link the script whenever you like." : "Start a blank " + NOUN + " (it makes a blank script to go with it), or link a script you've already written on the Scripts tab.")
-      : "Nobody has added one yet."}</p>${canEdit ? `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">${newBtn("primary")}${linkB}</div>` : ""}</div>`;
+      : "The owner hasn't added one yet."}</p>${owner ? `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">${newBtn("primary")}${linkB}</div>` : ""}</div>`;
     wireList(pane); return;
   }
   if (RIP.state === "locked") {
@@ -1396,11 +1389,11 @@ function renderList(p) {
   }
   const shownIds = ids.filter(id => hasPart(id, tab));
   if (!shownIds.length) {
-    pane.innerHTML = `<div class="emptyBox"><b>No ${NOUN}s yet</b><p>${canNew ? "Start one for any script in this project." : "None have been started yet."}</p><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">${canNew ? newBtn("primary") : ""}${binB}</div></div>`;
+    pane.innerHTML = `<div class="emptyBox"><b>No ${NOUN}s yet</b><p>${canNew ? "Start one for any script in this project." : "None have been started yet."}</p>${canNew ? newBtn("primary") : ""}</div>`;
     wireList(pane); return;
   }
   const count = shownIds.length + " " + NOUN + (shownIds.length === 1 ? "" : "s");
-  const head = `<div class="listHead"><span class="muted">${esc(count)}</span>` + linkB + binB + (canNew ? newBtn("") : "") + `</div>`;
+  const head = `<div class="listHead"><span class="muted">${esc(count)}</span>` + linkB + (canNew ? newBtn("") : "") + `</div>`;
   let note = "";
   if (RIP.state === "loading" && !RIP.files) note = `<div class="muted" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><span class="spin"></span>Loading script details…</div>`;
   if (RIP.state === "error") note = `<div class="muted" style="margin-bottom:10px">Couldn't load script details: ${esc(RIP.err)} <button class="btn sm" type="button" data-act="retry">Try again</button></div>`;
@@ -1410,14 +1403,14 @@ function renderList(p) {
     let meta = "";
     if (!f) meta = RIP.files ? "Not found in your library (deleted, or not shared with you)" : "";
     else if (tab === "scripts") meta = [f.pages ? f.pages + " page" + (f.pages === 1 ? "" : "s") : "", fmtWhen(f.modified)].filter(Boolean).join(" · ");
-    else meta = tab === "storyboard" ? (f.sbTo ? "Attached to “" + scriptTitle(f.sbTo) + "”" : "Storyboard") : "Treatment deck";   // f.modified is the script's time, not the deck's, so it isn't shown here
+    else meta = tab === "storyboard" ? "Storyboard" : "Treatment deck";   // f.modified is the script's time, not the deck's, so it isn't shown here
     const href = toolHref(TOOL[tab].page, id);
     const main = !f && RIP.files ? "" : `<a class="btn sm primary" href="${esc(href)}" aria-label="${esc(TOOL[tab].verb)}"><span class="vLong">${TOOL[tab].verb}</span><span class="vShort">Open</span></a>`;
     const more = canEdit && (f || owner) ? `<button class="pbtn" type="button" data-row="${esc(id)}" aria-label="More for ${esc(scriptTitle(id))}" title="More">${DOTS}</button>` : "";
     return `<div class="srow" tabindex="0" data-href="${esc(href)}"${!f && RIP.files ? ' data-missing="1"' : ""}><span class="ico ${tab}" aria-hidden="true">${ICON[tab]}</span><div class="tx"><b>${esc(scriptTitle(id))}</b><span>${esc(meta)}</span></div><div class="acts">${main}${more}</div></div>${draftsHtml(id, tab, owner)}`;
   }).join("");
   const sh0 = sheetsByProject[current.pid];
-  const nudge = (tab === "scripts" && canEdit && sh0 && sh0.state === "ok" && !sh0.list.length)
+  const nudge = (tab === "scripts" && owner && sh0 && sh0.state === "ok" && !sh0.list.length)
     ? `<div class="emptyBox" style="margin-top:14px;align-items:flex-start;text-align:left"><b>Set up the rest of this project</b><p>Budget, schedule, shot list and crew docs, built from your script.</p><button class="btn" type="button" data-act="create">Create production docs…</button></div>` : "";
   pane.innerHTML = head + note + rows + nudge;
   wireList(pane);
@@ -1425,7 +1418,6 @@ function renderList(p) {
 function wireList(pane) {
   pane.querySelectorAll("[data-act=blank]").forEach(b => b.addEventListener("click", e => current.tab === "scripts" ? startBlank("scripts", e.currentTarget) : newPart(current.tab, e.currentTarget)));
   pane.querySelectorAll("[data-row]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); if (pMenu) { closeMenu(); return; } openRowMenu(b.dataset.row, b); }));
-  pane.querySelector("[data-act=bin]")?.addEventListener("click", openStoryboardBin);
   pane.querySelector("[data-act=unlock]")?.addEventListener("click", unlockCamp);
   pane.querySelectorAll("[data-act=link]").forEach(b => b.addEventListener("click", e => linkScript(e.currentTarget)));
   pane.querySelector("[data-act=retry]")?.addEventListener("click", () => { RIP.state = "idle"; loadCamp(); });
@@ -1444,7 +1436,7 @@ function wireList(pane) {
 // A strip on the Stripboard opens that scene's sheet on the Breakdown tab
 window.addEventListener("camp:open-breakdown", () => { current.tab = "breakdown"; current.key = "@bd"; rememberKey("@bd"); saveLast(true); renderBody(); });
 // The Breakdown's "Show on Stripboard": the Schedule tab's Stripboard with that scene selected and in view
-window.addEventListener("camp:open-strip", e => { current.tab = "schedule"; current.key = "@plan"; rememberKey("@plan"); saveLast(true); renderBody(); try { if (window.CampProdPanel && window.CampProdPanel.focusScene) window.CampProdPanel.focusScene(current.pid, e.detail && e.detail.id, e.detail && e.detail.script); } catch (err) { console.error(err); } });
+window.addEventListener("camp:open-strip", e => { current.tab = "schedule"; current.key = "@plan"; rememberKey("@plan"); saveLast(true); renderBody(); try { if (window.CampProdPanel && window.CampProdPanel.focusScene) window.CampProdPanel.focusScene(current.pid, e.detail && e.detail.id); } catch (err) { console.error(err); } });
 document.querySelectorAll(".mtab").forEach(t => t.addEventListener("click", () => { current.tab = t.dataset.tab; if (isProdTab(current.tab)) pickKey(); saveLast(true); renderBody(); }));
 
 // Tabs show the kind of sheet, not the film's title ("Film - Budget" -> "Budget"; the crew sheet is the Directory)
@@ -1497,10 +1489,10 @@ function renderTabs() {
   if (on) { const l = on.offsetLeft - box.offsetLeft, r = l + on.offsetWidth; if (l < box.scrollLeft) box.scrollLeft = l - 8; else if (r > box.scrollLeft + box.clientWidth) box.scrollLeft = r - box.clientWidth + 8; }
   drawPresMarks();
 }
-// Sync in the bar: owners and editors, once there's a plan; marked when the Sheets are behind the plan
+// Sync in the bar: owner only, once there's a plan; marked when the Sheets are behind the plan
 function syncState() {
   const b = $("syncBtn"); if (!b) return;
-  const p = projects[current.pid], ok = !!(p && canWork(p) && window.CampProdPanel && window.CampProdPanel.hasPlan(current.pid)) && current.tab !== "breakdown";
+  const p = projects[current.pid], ok = !!(p && isOwner(p) && p.production) && current.tab !== "breakdown";
   b.classList.toggle("hidden", !ok);
   const stale = ok && window.CampProdPanel && window.CampProdPanel.isStale(current.pid);
   b.classList.toggle("primary", !!stale);
@@ -1523,13 +1515,13 @@ function showFrame() {
   try { if (window.CampBdPanel) { window.CampBdPanel.setMode(current.key === "@bd" || current.key === "@strip", current.key === "@strip" ? "strips" : null); if (current.key === "@bd" || current.key === "@strip") window.CampBdPanel.render(current.pid); } } catch (e) { console.error(e); }
   { const names = ((sheetsByProject[current.pid] || {}).list || []).map(x => x.name || ""), has = re => names.some(n => re.test(n));
     const all = has(/budget/i) && has(/schedule/i) && has(/shot ?list/i) && has(/production (docs|directory)/i);
-    $("createDocs").classList.toggle("hidden", !(p && canWork(p)) || all || current.tab !== "docs"); }
+    $("createDocs").classList.toggle("hidden", !(p && isOwner(p)) || all || current.tab !== "docs"); }
   syncState();
   { const hasDocs = !!(sheetsByProject[current.pid] && (sheetsByProject[current.pid].list || []).length), l = $("createDocs").querySelector(".lbl");
     if (l) l.textContent = hasDocs ? "Docs" : "Create"; $("createDocs").title = hasDocs ? "Add or update production docs (keeps what you've typed)" : "Build a budget, schedule, shot list or crew docs from the script"; }
   $("open").classList.toggle("hidden", !s);
   $("sheetMenu").classList.toggle("hidden", !s);
-  $("budgetAdd").classList.toggle("hidden", !(s && p && canWork(p) && /budget/i.test(s.name || "")));
+  $("budgetAdd").classList.toggle("hidden", !(s && p && isOwner(p) && /budget/i.test(s.name || "")));
   $("budgetHint").classList.toggle("hidden", !s || !/budget/i.test(s.name || "") || lsGet(HINT_KEY) === "1");
   $("empty").classList.toggle("hidden", !!s || pseudo);
   $("prodPane").classList.remove("cards"); $("viewToggle").classList.add("hidden");
@@ -1540,8 +1532,8 @@ function showFrame() {
     const why = c && c.state === "error" ? "Couldn't read the Drive folder: " + c.err : "";
     const retry = { label: "Check again", onclick: refreshSheets };
     if (!c || (c.state === "loading" && !c.list.length)) setEmpty(null);
-    else if (canWork(p)) setEmpty("No production docs yet", "Make a budget, schedule, shot list and crew docs from your script.", [{ label: "Create production docs…", primary: true, onclick: () => createDocsFlow($("createDocs")) }, retry], why);
-    else setEmpty("No production docs yet", "Nobody has created any yet.", [retry], why);
+    else if (isOwner(p)) setEmpty("No production docs yet", "Make a budget, schedule, shot list and crew docs from your script.", [{ label: "Create production docs…", primary: true, onclick: () => createDocsFlow($("createDocs")) }, retry], why);
+    else setEmpty("No production docs yet", "The owner hasn't created any yet.", [retry], why);
     return;
   }
   // Phones: the Sheet as readable cards (docscards.js) unless this device picked the grid
@@ -1771,16 +1763,19 @@ function newPart(kind, btn) {
   return run(btn, async () => {
     const p = projects[current.pid]; if (!p) return;
     const free = scriptIds(p).filter(id => RIP.files && RIP.files[id] && !hasPart(id, kind)).sort((a, b) => scriptTitle(a).localeCompare(scriptTitle(b)));
-    const sb = kind === "storyboard";
-    if (!free.length) return startBlank(kind, btn);
+    const sb = kind === "storyboard", owner = isOwner(p);
+    if (!free.length) {
+      if (sb && !owner) { toast("Every script here already has its storyboard. A brand-new blank one is the owner's to start.", "err"); return; }
+      return startBlank(kind, btn);
+    }
     const scripts = free.map(id => ({ value: id, label: sb ? "From the script “" + scriptTitle(id) + "”" : scriptTitle(id) }));
     const blank = { value: "__blank", label: sb ? "Blank storyboard (no script needed)" : "A new blank script…" };
     const v = await dialog({ title: "New " + kind, ok: "Start " + kind,
-      text: sb ? "Start blank and add your own scenes, or start from a script in this project. From a script, its scenes are set up for you." : "A treatment deck is built from a script. Pick the script, or start a blank one.",
-      fields: [{ name: "id", label: sb ? "Start" : "For which script", check: () => "", options: sb ? [blank].concat(scripts) : scripts.concat([blank]) }] });
+      text: sb ? "Start blank and add your own scenes, or start from a script in this project." + (owner ? " From a script, its scenes are set up for you." : "") : "A treatment deck is built from a script. Pick the script, or start a blank one.",
+      fields: [{ name: "id", label: sb ? "Start" : "For which script", check: () => "", options: sb ? (owner ? [blank] : []).concat(scripts) : scripts.concat([blank]) }] });
     if (!v) return;
     if (v.id === "__blank") return startBlank(kind, btn);
-    if (sb) {
+    if (sb && owner) {   // building the Shot List from the script is the owner's; anyone else starts the board with a scene of their own
       toast("Setting up the storyboard from the shot list… this can take a minute.", "ok", 240000);
       await exportDoc("shotlist", v.id);
     }
@@ -1885,23 +1880,22 @@ async function sendExport(kind, fileId, retried, extra) {
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (_e) {}
   // the Breakdown tab's element sheets go with the schedule and call sheets (the Schedule sheet gets Breakdown + Elements tabs)
   let breakdown = null;
-  if((kind === "schedule" || kind === "callsheets" || kind === "budget" || kind === "productiondocs") && window.CampBdPanel && window.CampBdPanel.payload){ try{ breakdown = await window.CampBdPanel.payload(current.pid, fileId); }catch(_e){ breakdown = null; } }
+  if((kind === "schedule" || kind === "callsheets" || kind === "budget") && window.CampBdPanel && window.CampBdPanel.payload){ try{ breakdown = await window.CampBdPanel.payload(current.pid, fileId); }catch(_e){ breakdown = null; } }
   // call / shoot / wrap per scene, the meal, company moves, place, sun and weather: worked out in the hub, laid out by the Schedule sheet
   let times = null;
-  if ((kind === "schedule" || kind === "callsheets") && window.CampProdPanel && window.CampProdPanel.timetable) { try { times = await window.CampProdPanel.timetable(current.pid, fileId); } catch (_e) { times = null; } }
+  if ((kind === "schedule" || kind === "callsheets") && window.CampProdPanel && window.CampProdPanel.timetable) { try { times = await window.CampProdPanel.timetable(current.pid); } catch (_e) { times = null; } }
   // the shot list's EST. MIN column: each shot's estimate, worked out in the hub (a number typed in the Sheet is kept there)
   let shotMins = null;
-  if (kind === "shotlist" && window.CampProdPanel && window.CampProdPanel.shotMinutes) { try { shotMins = await window.CampProdPanel.shotMinutes(current.pid, fileId); } catch (_e) { shotMins = null; } }
+  if (kind === "shotlist" && window.CampProdPanel && window.CampProdPanel.shotMinutes) { try { shotMins = await window.CampProdPanel.shotMinutes(current.pid); } catch (_e) { shotMins = null; } }
   // cast ID numbers set on the Breakdown (or the script order): the Budget, Day Out of Days and call sheets use them
   let castNos = null;
   if (window.CampBdPanel && window.CampBdPanel.castNumbers) { try { castNos = await window.CampBdPanel.castNumbers(current.pid, fileId); } catch (_e) { castNos = null; } }
-  const plan = window.CampProduction.planAt(projects[current.pid], fileId);   // this script's own plan, never another script's
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 240000);
   let res;
   try {
     const r = await fetch(RIP.ep, { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, cache: "no-store", signal: ctl.signal,
       // The Production plan travels with every export, so the schedule and budget follow the panel
-      body: JSON.stringify({ key: lsGet(KEY_KEY) || "", ...(await tokObj()), action: kind, fileId, folderId: p.folderId, tz, plan: plan ? Object.assign({}, plan, { scriptId: fileId, versions: undefined }) : null, breakdown,
+      body: JSON.stringify({ key: lsGet(KEY_KEY) || "", ...(await tokObj()), action: kind, fileId, folderId: p.folderId, tz, plan: (p && p.production && p.production.scriptId === fileId) ? Object.assign({}, p.production, { versions: undefined }) : null, breakdown,
         // call / shoot / wrap per scene, the meal and company moves, worked out in the hub (the Schedule sheet lays them out)
         times, shotMins, castNos, ...(extra || {}) }) });
     res = await r.json();
@@ -2177,8 +2171,8 @@ function openRowMenu(id, anchor) {
     else if (a === "treat") location.href = toolHref("treatment.html", id);
     else if (a === "remove") removeScript(id, false);
     else if (a === "delete") removeScript(id, true);
-    else if (a === "delboard") deleteStoryboard(id);
-    else if (a === "deltreat") deleteTreatment(id);
+    else if (a === "delboard") deletePart(id, "storyboard");
+    else if (a === "deltreat") deletePart(id, "treatment");
   };
 }
 async function renameScript(id) {
@@ -2204,8 +2198,6 @@ async function removeScript(id, del) {
   leaving.add(id); renderBody();
   toast(del ? "Deleted “" + t + "”." : "Removed “" + t + "” from the project.", "ok");
   try {
-    // A locked script stays yours after it leaves the project (without this, only whoever locked it could open it). An unlocked one ignores this.
-    { const k = await ripPost({ action: "keeplock", fileId: id }); if (k && k.ok !== true && !/unknown action/i.test(String(k.error || ""))) throw new Error(String(k.error || "The script cloud didn't confirm.")); }
     // ⚠ Camp/sync: unlinking releases the script's live room (no longer members-only). Unlink before deleting: it needs the script to find its rooms.
     try { await api("unlinkScript", { pid, fileId: id }); }
     catch (err) { if (!/hub backend/i.test(err.message)) throw err; gone.add(id); saveGone(); }   // older hub backend: hide it on this device
@@ -2218,95 +2210,30 @@ async function removeScript(id, del) {
   } catch (e) { toast((del ? "Delete" : "Remove") + " failed, so it's back: " + e.message); }
   leaving.delete(id); renderBody();
 }
-// Delete just the treatment: its row disappears at once (the script and the storyboard stay).
-async function deleteTreatment(id) {
-  const pid = current.pid, t = scriptTitle(id);
-  if (!(await confirmDlg("Delete the treatment for “" + t + "”?", "Its pages are cleared for everyone. The script and its storyboard stay.", "Delete treatment"))) return;
+// Delete just the storyboard or just the treatment: its row disappears at once (the script and the other part stay).
+async function deletePart(id, part) {
+  const pid = current.pid, t = scriptTitle(id), sb = part === "storyboard", key = sb ? "hasStoryboard" : "hasTreatment";
+  const ok = await confirmDlg("Delete the " + part + " for “" + t + "”?",
+    sb ? "Its drawings are cleared for everyone. The script, its treatment and the Shot List Sheet stay."
+       : "Its pages are cleared for everyone. The script and its storyboard stay.",
+    "Delete " + part);
+  if (!ok) return;
   const f = RIP.files && RIP.files[id];
-  if (f) f.hasTreatment = false;
+  if (f) f[key] = false;
   saveFilesCache(); renderBody();
-  toast("Deleted the treatment for “" + t + "”.", "ok");
+  toast("Deleted the " + part + " for “" + t + "”.", "ok");
   try {
-    // ⚠ Camp/sync: clears the treatment's live data in the script's rooms (current and retired). Both requests run together.
+    // ⚠ Camp/sync: clears this part's live data in the script's rooms (current and retired). Both requests run together.
     const [, res] = await Promise.all([
-      api("clearRoomData", { pid, fileId: id, part: "treatment" }),
-      ripPost({ action: "deletetreatment", fileId: id })
+      api("clearRoomData", { pid, fileId: id, part }),
+      ripPost({ action: "delete" + part, fileId: id })
     ]);
     if (!res || res.ok !== true) throw new Error(String((res && res.error) || "The script cloud didn't confirm. Update its Code.gs."));
   } catch (e) {
-    if (f) f.hasTreatment = true;
+    if (f) f[key] = true;
     saveFilesCache(); renderBody();
-    toast("Couldn't delete the treatment, so it's back: " + e.message);
+    toast("Couldn't delete the " + part + ", so it's back: " + e.message);
   }
-}
-
-// ---------- storyboards: delete to the Bin, and put back (bin.js) ----------
-// Where a script's drawings are kept, and the few things bin.js needs from the database and Drive
-async function storyboardRooms(id) {
-  await api("roomAccess", { fileId: id }).catch(() => {});   // as the storyboard does before it reads
-  const r = await ripGet({ action: "load", fileId: id }, 60000), live = (r && r.live) || {};
-  if (!live.room) throw new Error((r && r.ok === false && r.error) || "Drive didn't say where this storyboard is kept. Try again in a minute.");
-  return { room: live.room, prev: (Array.isArray(live.prev) ? live.prev : []).filter(k => k && k !== live.room) };
-}
-const binIo = id => {
-  if (!clockWatch) try { clockWatch = onValue(ref(db, ".info/serverTimeOffset"), s => { clockAhead = Number(s.val()) || 0; }, () => {}); } catch (_e) {}
-  return {
-    get: async path => (await get(ref(db, path))).val(),
-    update: paths => update(ref(db), paths),   // one write: all of it lands or none
-    change: async (path, fn) => (await runTransaction(ref(db, path), fn, { applyLocally: false })).committed,
-    post: body => ripPost(Object.assign({ fileId: id }, body)),
-    shots: () => ripGet({ action: "shotlistdata", fileId: id }, 60000),
-    now: () => Date.now() + clockAhead, uid: (me && me.uid) || "", lockId: restoreLock
-  };
-};
-// ⚠ Not the hub's clearRoomData: that wipes the drawings, and would take the Bin with them.
-async function deleteStoryboard(id) {
-  const t = scriptTitle(id), f = RIP.files && RIP.files[id];
-  if (!(await confirmDlg("Delete the storyboard for “" + t + "”?", "It moves to the Bin for everyone, with its drawings, 3D sets and locks. You can put it back from there. The script, its treatment and the Shot List Sheet stay.", "Delete storyboard"))) return;
-  if (navigator.onLine === false) { toast("You're offline, so nothing was deleted."); return; }
-  if (f) f.hasStoryboard = false;
-  saveFilesCache(); renderBody();
-  toast("Moving the storyboard for “" + t + "” to the Bin…", "ok", 90000);
-  let kept = null;
-  try {
-    const { room, prev } = await storyboardRooms(id);
-    kept = await sent(window.CampBin.toss(binIo(id), room, prev));
-    const res = await ripPost({ action: "deletestoryboard", fileId: id });
-    if (!res || res.ok !== true) throw new Error(String((res && res.error) || "The script cloud didn't confirm."));
-    toast(kept.notes[0] || (kept.id ? "The storyboard for “" + t + "” is in the Bin." : "Deleted the storyboard for “" + t + "”. There was nothing drawn on it."), "ok", kept.notes[0] ? 9000 : 5000);
-  } catch (e) {
-    if (f) f.hasStoryboard = true;
-    saveFilesCache(); renderBody();
-    toast(kept ? "The drawings are in the Bin, but the storyboard is still listed: " + e.message + " Delete it again to finish." : "Couldn't delete the storyboard, so it's back: " + e.message, "err", 9000);
-  }
-}
-function openStoryboardBin() {
-  const pid = current.pid, p = projects[pid], where = {}; if (!p || !window.CampBin) return;
-  const when = at => (at ? "Deleted " + new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "Deleted");
-  window.CampBin.openBox({
-    title: "Deleted storyboards", empty: "Nothing here. Storyboards you delete wait here until you put them back.",
-    text: "Put one back and it returns with its drawings, 3D sets and locks. If a new storyboard has been started since, that one goes to the Bin instead.",
-    load: async () => {
-      const ids = scriptIds(p).filter(id => !RIP.files || RIP.files[id]), items = [], missed = [];
-      const look = async id => {
-        try {
-          where[id] = where[id] || await storyboardRooms(id);
-          (await window.CampBin.list(binIo(id), where[id].room, where[id].prev)).forEach(x => items.push({ id: x.id, script: id, at: x.at, name: scriptTitle(id), sub: when(x.at) + " · " + (x.drawings === 1 ? "1 drawing" : x.drawings + " drawings") }));
-        } catch (_e) { missed.push("Couldn't look for deleted storyboards of “" + scriptTitle(id) + "”. Close this and try again."); }
-      };
-      const queue = ids.slice(); await Promise.all([0, 1, 2, 3].map(async () => { while (queue.length) await look(queue.shift()); }));
-      return { items: items.sort((a, b) => b.at - a.at), missed };
-    },
-    back: async x => {
-      const r = await sent(window.CampBin.back(binIo(x.script), where[x.script].room, where[x.script].prev, x.id)), f = RIP.files && RIP.files[x.script];
-      if (f) f.hasStoryboard = true;
-      saveFilesCache(); renderBody();
-      toast("The storyboard for “" + x.name + "” is back." + (r.swapped ? " The one that was there is in the Bin." : "") + (r.moved ? " Shots had changed since, so " + (r.moved === 1 ? "1 drawing" : r.moved + " drawings") + " moved with their shots." : "")
-        + (r.aside ? " " + (r.aside === 1 ? "1 drawing has no matching shot any more: it's" : r.aside + " drawings have no matching shot any more: they're") + " under Deleted shots on the storyboard." : "") + (r.notes[0] ? " " + r.notes[0] : ""), "ok", r.aside || r.moved || r.notes.length ? 9900 : 5000);
-    },
-    gone: isOwner(p) ? x => window.CampBin.forget(binIo(x.script), where[x.script].room, x.id) : null,
-    sure: x => confirmDlg("Delete this storyboard for good?", "The deleted storyboard for “" + x.name + "” leaves the Bin, with all its drawings. This can't be undone.", "Delete for good")
-  });
 }
 async function renameProject(pid) {
   const p = projects[pid];
@@ -2398,7 +2325,7 @@ async function restoreProject(pid) {
       unlock: room => runTransaction(lockAt(room), cur => (cur && cur.id !== restoreLock ? undefined : null))
     }));
     $("toast").classList.remove("show");
-    const what = d => (d.group === "The project" ? "" : "“" + d.group + "”: ") + d.title.replace(/^./, c => c.toLowerCase()), put = out.done.filter(d => d.how === "put"), copies = out.done.filter(d => d.how === "copy");
+    const what = d => (d.group === "The project" ? "" : "“" + d.group + "”: ") + d.title.toLowerCase(), put = out.done.filter(d => d.how === "put"), copies = out.done.filter(d => d.how === "copy");
     await restoreDlg({ intro: "", cautions: [], result: true, parts: [], notes: [
       put.length ? "Put back: " + put.map(what).join("; ") + "." : "",
       copies.length ? "Saved as a new script in the Script library: " + copies.map(d => "“" + d.name + "”").join(", ") + "." : "",
@@ -2504,16 +2431,12 @@ window.__CampHub = {
   scriptModified: id => (RIP.files && RIP.files[id] && RIP.files[id].modified) || null,
   ripGet: params => ripGet(params, 30000),
   ripPost: body => ripPost(body),
-  // The plan lives with the project, so every member sees changes live. ⚠ needs the production rule, and the schedules rule
-  // for a second script's plan (production.js, planPlace). A plan is only ever written where its own script's plan is kept.
+  // The plan lives with the project, so every member sees changes live. ⚠ needs the production rule.
   // Only what this edit changed goes in (mergePlans), so two people planning at once, or one coming back online, keep each other's work.
   writeProduction: (pid, plan, base) => {
-    const sid = plan.scriptId, own = "schedules/" + sid;
-    const save = (at, tries) => runTransaction(ref(db, "projects/" + pid + "/" + at), cur => cur && cur.scriptId && cur.scriptId !== sid ? undefined
-        : Object.assign({}, window.CampProduction.mergePlans(base, plan, cur), { scriptId: sid, updatedAt: Date.now(), by: (me && me.email) || "" }))
-      .then(r => (r.committed || at === own ? r : save(own, 3)))   // someone has just planned another script there: this one gets its own place
-      .catch(e => { if (tries && e && e.message === "set") return save(at, tries - 1); throw e; });   // call-sheet links landed at the same moment: go again
-    return sent(save(window.CampProduction.planPlace(projects[pid], sid), 3));
+    const save = tries => runTransaction(ref(db, "projects/" + pid + "/production"), cur => Object.assign({}, window.CampProduction.mergePlans(base, plan, cur), { updatedAt: Date.now(), by: (me && me.email) || "" }))
+      .catch(e => { if (tries && e && e.message === "set") return save(tries - 1); throw e; });   // call-sheet links landed at the same moment: go again
+    return sent(save(3));
   },
   // The breakdown (bdpanel.js): only the entries that changed, so teammates editing at once don't overwrite each other.
   // ⚠ needs the breakdown rule (projects/$pid/breakdown).
@@ -2528,7 +2451,7 @@ window.__CampHub = {
   uid: () => (me && me.uid) || "",
   scriptHref: id => toolHref("editor.html", id),
   openTab: t => { if (!TABS.includes(t)) return; current.tab = t; if (isProdTab(t)) pickKey(); saveLast(true); renderBody(); },
-  // A new script whose first lines are already written (an idea turned into its first scene). Owners and editors, like any new script.
+  // A new script whose first lines are already written (an idea turned into its first scene). Owners only, like any new script.
   startScript: (pid, title, lines) => createBlankScript(pid, title, lines),
   me: () => (me && me.email) || "",
   toast: (m, kind, ms) => toast(m, kind, ms),
@@ -2545,7 +2468,7 @@ window.__CampHub = {
     toast("Making the call sheets from the plan… this can take a minute.", "ok", 240000);
     try {
       const res = await exportDoc("callsheets", fileId);
-      await set(ref(db, "projects/" + pid + "/" + window.CampProduction.planPlace(projects[pid], fileId) + "/callsheets"), { folderUrl: res.folderUrl || "", at: Date.now(), days: (res.days || []).map(d => ({ day: d.day, url: d.url })) });
+      await set(ref(db, "projects/" + pid + "/production/callsheets"), { folderUrl: res.folderUrl || "", at: Date.now(), days: (res.days || []).map(d => ({ day: d.day, url: d.url })) });
       window.CampProdPanel && window.CampProdPanel.csError(pid, "");
       toast("Call sheets are up to date.", "ok");
     } catch (e) { window.CampProdPanel && window.CampProdPanel.csError(pid, e.message || String(e)); throw e; }
@@ -2587,7 +2510,7 @@ window.__CampHub = {
         rememberDocs(pid, docsFrom(r.res, r.label));
         // remember where the call sheets are, so everyone can open them from the panel
         if (r.kind === "callsheets" && r.res && r.res.days) {
-          await set(ref(db, "projects/" + pid + "/" + window.CampProduction.planPlace(projects[pid], fileId) + "/callsheets"), { folderUrl: r.res.folderUrl || "", at: Date.now(), days: r.res.days.map(d => ({ day: d.day, url: d.url })) });
+          await set(ref(db, "projects/" + pid + "/production/callsheets"), { folderUrl: r.res.folderUrl || "", at: Date.now(), days: r.res.days.map(d => ({ day: d.day, url: d.url })) });
         }
       }
       if (failed) throw failed.err;
@@ -2747,8 +2670,8 @@ function renderMembers() {
     if (lastOwner) sel.title = "A project needs at least one owner. Make someone else an owner first.";
     sel.onchange = async () => {
       const to = sel.value;
-      if (self && to !== "owner" && !(await confirmDlg("Stop being an owner?", "You'll become " + to + " on " + p.name + " and can't manage members, or remove or delete scripts any more.", "Change my role"))) { sel.value = m.role; return; }
-      if (to === "owner" && !self && !(await confirmDlg("Make " + m.email + " an owner?", "Owners can invite and remove people, change roles, remove and delete scripts, open its Private scripts, rename and archive the project.", "Make owner", false))) { sel.value = m.role; return; }
+      if (self && to !== "owner" && !(await confirmDlg("Stop being an owner?", "You'll become " + to + " on " + p.name + " and can't manage members, link or delete scripts any more.", "Change my role"))) { sel.value = m.role; return; }
+      if (to === "owner" && !self && !(await confirmDlg("Make " + m.email + " an owner?", "Owners can invite and remove people, change roles, link and delete scripts, rename and archive the project.", "Make owner", false))) { sel.value = m.role; return; }
       await run(sel, async () => { await api("changeRole", { pid, uid, role: to }); toast((self ? "You're" : m.email + " is") + " now " + to + ".", "ok"); });
       renderMembers();
     };

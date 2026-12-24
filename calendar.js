@@ -47,15 +47,12 @@ function write(paths){
     } else hub.toast("Couldn't save that: " + m, "err", 4000);
   });
 }
-// date -> "Shoot day 3". With several scripts planned, every one's days show, each with its script's name.
 function shootDays(pid){
   const out = {};
   try{
     const P = window.CampProduction, PP = window.CampProdPanel; if(!P || !PP || !PP.planOf) return out;
-    const hub = H(), p = hub.project(pid), ids = hub.scriptIds ? hub.scriptIds(p) : [], planned = P.plannedScripts(p).filter((id) => ids.indexOf(id) >= 0);
-    planned.forEach((sid) => P.planDates(PP.planOf(pid, sid)).forEach((d, i) => {
-      if(d) out[d] = (out[d] ? out[d] + " · " : "") + (planned.length > 1 ? hub.scriptTitle(sid) + ": shoot day " : "Shoot day ") + (i + 1);
-    }));
+    const pl = PP.planOf(pid), dates = P.planDates(pl);
+    dates.forEach((d, i) => { if(d) out[d] = i + 1; });
   }catch(_e){}
   return out;
 }
@@ -86,7 +83,7 @@ function draw(force){
     : `<button type="button" class="caEv" data-e="${e.id}"><span>${esc(e.time || "")}</span><b>${esc(e.title)}</b>${e.note ? "<small>✎</small>" : ""}</button>`).join("");
   EL.pop.innerHTML = `<div class="caHd"><button type="button" data-n="-1" aria-label="Previous month">‹</button><b>${MONTHS[m]} ${y}</b><button type="button" data-n="1" aria-label="Next month">›</button><button type="button" data-n="0" class="caToday">Today</button></div>
     <div class="caDow">${["M","T","W","T","F","S","S"].map((d) => `<span>${d}</span>`).join("")}</div><div class="caCells">${cells.join("")}</div>
-    <div class="caDay"><div class="caDayHd">${S.sel ? esc(fmtLong(S.sel)) : ""}${sh ? `<em>${esc(sh)}</em>` : ""}</div>${list}
+    <div class="caDay"><div class="caDayHd">${S.sel ? esc(fmtLong(S.sel)) : ""}${sh ? `<em>Shoot day ${sh}</em>` : ""}</div>${list}
     ${ed && S.sel ? `<form class="caAdd" data-f="add"><input name="t" placeholder="Add something…" maxlength="120" autocomplete="off"></form>` : ""}</div>`;
 }
 

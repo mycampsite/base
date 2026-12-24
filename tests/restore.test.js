@@ -106,14 +106,6 @@ test("restoring everything puts the project back exactly as the backup has it", 
   assert.deepStrictEqual(core(await c.read()), then);
   assert.ok((await R.plan(backup, await c.read(), { when })).parts.filter((p) => p.how === "put").every((p) => p.state === "same"), "a second look finds nothing left to put back");
 });
-test("the project's own breakdown categories come back with the breakdown, and aren't counted as a script", async () => {
-  const c = camp(), names = { c_drone1: { l: "Drones", c: "#0ca678", o: 240, br: 120 }, sound: { h: 1 } }; c.db.projects.p1.breakdown["@cats"] = { names: copy(names) };
-  const backup = await c.file(); c.db.projects.p1.breakdown["@cats"].names = { c_drone1: { l: "Drones", c: "#0ca678", o: 240, x: 1 } };
-  const facts = part(await R.plan(backup, await c.read(), { when }), "breakdown").lines.join(" ");
-  assert.ok(/category changes?/.test(facts) && !/2 scripts/.test(facts), facts);
-  const out = await c.restore(backup, ["breakdown"]);
-  assert.deepStrictEqual(out.failed, []); assert.deepStrictEqual(c.db.projects.p1.breakdown["@cats"].names, names);
-});
 test("only what was ticked is written", async () => {
   const c = camp(), backup = await c.file(); carryOn(c);
   const was = copy(c.db), out = await c.restore(backup, ["layouts"]);
@@ -269,27 +261,6 @@ test("a nightly file with no drawings for a script never offers to clear its sto
     const out = await R.apply(pl, pl.parts.map((p) => p.id), await c.read(), c.io);
     assert.deepStrictEqual([out.done, out.failed], [[], []]); assert.deepStrictEqual(c.get("rooms/" + ROOM + "/storyboard"), was);
   }
-});
-const F2 = "scriptfile0000000000002";
-function second(c){ c.drive[F2] = { doc: { title: { title: "EPISODE TWO" }, meta: {}, lines: [] }, treatment: null, shots: [], cast: [], prev: [] }; c.put("projects/p1/scripts/" + F2, true); c.put("projects/p1/production/scriptId", F); c.put("projects/p1/schedules/" + F2, { v: 1, scriptId: F2, settings: { days: 1 }, days: [{ id: "e1", scenes: ["q1"] }] }); }
-test("each script's schedule is its own part, and restoring one leaves the other alone", async () => {
-  const c = camp(); second(c); const backup = await c.file(), want = c.get("projects/p1/schedules/" + F2); carryOn(c); c.put("projects/p1/schedules/" + F2 + "/days", [{ id: "e1", scenes: [] }]);
-  const first = c.get("projects/p1/production"), pl = R.plan(backup, await c.read(), { when });
-  assert.deepStrictEqual(pl.parts.filter((p) => p.kind === "schedule").map((p) => p.id + " " + p.title + " " + p.state), ["schedule Schedule for “RIVERBEND” differs", "schedule:" + F2 + " Schedule for “EPISODE TWO” differs"]);
-  const out = await c.restore(backup, ["schedule:" + F2]);
-  assert.deepStrictEqual(out.failed, []); assert.deepStrictEqual(c.get("projects/p1/schedules/" + F2), want); assert.deepStrictEqual(c.get("projects/p1/production"), first);
-  await c.restore(out.before, ["schedule:" + F2]); assert.deepStrictEqual(c.get("projects/p1/schedules/" + F2 + "/days"), [{ id: "e1", scenes: [] }], "the copy taken just before undoes it");
-});
-test("a backup from before each script had its own schedule goes back to the right script", async () => {
-  const c = camp(); second(c); const two = c.get("projects/p1/schedules/" + F2); c.put("projects/p1/schedules", null); const backup = await c.file();
-  c.put("projects/p1/production", Object.assign({}, two)); c.put("projects/p1/schedules/" + F, null);   // since then only the second script is scheduled
-  const out = await c.restore(backup, ["schedule"]); assert.deepStrictEqual(out.failed, []);
-  assert.deepStrictEqual(R.tidy(c.get("projects/p1/production")), R.tidy(two)); assert.deepStrictEqual(R.tidy(c.get("projects/p1/schedules/" + F)), R.tidy(backup.project.production));
-});
-test("both schedules come back into a project that has none", async () => {
-  const c = camp(); second(c); const backup = await c.file(), a = c.get("projects/p1/production"), b = c.get("projects/p1/schedules");
-  c.put("projects/p1/production", null); c.put("projects/p1/schedules", null);
-  const out = await c.restore(backup); assert.deepStrictEqual(out.failed, []); assert.deepStrictEqual([c.get("projects/p1/production"), c.get("projects/p1/schedules")], [a, b]);
 });
 test("a backup of another project is flagged, and lands in the project it is restored into", async () => {
   const c = camp(), backup = await c.file(); backup.pid = "other"; backup.project.name = "Old film"; backup.scripts.push({ id: "gonescript0000000000001", title: "LOST", script: { lines: [] }, treatment: { pages: [{}] }, storyboards: [{ panels: { x: { strokes: { a: 1 } } } }] });

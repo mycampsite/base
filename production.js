@@ -3,8 +3,6 @@
 
    The production plan stored per project (projects/<pid>/production):
      { v:1, scriptId, settings:{ start, days, perWeek, maxEighths, call }, days:[{ id, scenes:[sceneId], call, note }], updatedAt, by }
-   Every script has its own plan. The first one planned lives at projects/<pid>/production, where it always has; the others
-   live at projects/<pid>/schedules/<scriptId>, in the same shape (see planPlace). Picking a script only chooses which plan to look at.
    Scenes are referenced by their permanent id (the scene heading's line id), never by number,
    so renumbering or moving scenes in the script never breaks the schedule. */
 (function (root) {
@@ -164,9 +162,9 @@ function saveVersion(plan, name, by, now, auto){
   plan.versions = cleanVersions(list);
   return plan;
 }
-// Put a saved version back: its id, or the version itself (an auto version makes way for the one saved just before a restore). Everything else (script, groupings, cast types, call sheet links, the versions) stays.
+// Put a saved version back. Everything else (script, groupings, cast types, call sheet links, the versions) stays.
 function restoreVersion(plan, id){
-  const v = id && typeof id === "object" ? id : cleanVersions(plan.versions).find((x) => x.id === id); if(!v) return null;
+  const v = cleanVersions(plan.versions).find((x) => x.id === id); if(!v) return null;
   VERSION_FIELDS.forEach((f) => { plan[f] = JSON.parse(JSON.stringify(v[f])); });
   return plan;
 }
@@ -236,29 +234,6 @@ function normalize(plan){
   // links to the call sheets made by the last Sync (kept as they are)
   if(plan.callsheets && typeof plan.callsheets === "object") out.callsheets = plan.callsheets;
   return out;
-}
-
-// ---------- one plan per script ----------
-// The script the plan at `production` is for. An old save may not say: then it's the project's first script.
-function mainScript(project){
-  const p = project || {}; if(!p.production) return "";
-  return String(p.production.scriptId || Object.keys(p.scripts || {})[0] || "");
-}
-// Where a script's plan is kept (or would be, if it has none yet), under projects/<pid>/
-function planPlace(project, scriptId){
-  const p = project || {}, own = "schedules/" + scriptId;
-  if(p.schedules && p.schedules[scriptId]) return own;
-  return !p.production || mainScript(p) === String(scriptId) ? "production" : own;
-}
-// A script's plan as stored, or null when it has none
-function planAt(project, scriptId){
-  const p = project || {}; if(!scriptId) return null;
-  return (p.schedules && p.schedules[scriptId]) || (p.production && mainScript(p) === String(scriptId) ? p.production : null);
-}
-// Every script with a plan, the one at `production` first. Includes scripts that have left the project: their plans wait for them.
-function plannedScripts(project){
-  const p = project || {}, main = mainScript(p);
-  return (p.production ? [main] : []).concat(Object.keys(p.schedules || {}).filter((id) => id !== main && p.schedules[id]));
 }
 
 // The plan's choices in the shape breakdown.js takes: analyze(doc, analyzeOpts(plan))
@@ -826,7 +801,7 @@ function mergeList_(b, m, t){
 function mergePlans(base, mine, theirs){
   if(!theirs || !mine) return mine;
   if(!base) return normalize(theirs);                                  // both started a plan at once: the first one stands
-  if(mine.scriptId && theirs.scriptId && mine.scriptId !== theirs.scriptId) return theirs;   // another script's plan: never written over
+  if(base.scriptId && mine.scriptId !== base.scriptId && mine.scriptId !== theirs.scriptId) return mine;   // moved to another script: a new plan
   const list = (v) => Array.isArray(v) ? v : (v && typeof v === "object" ? Object.values(v) : []);
   const matched = (p) => { const d = list(p.days); return d.length > 0 && d.every((x) => x && x.id) && !(Number(p.settings && p.settings.days) > d.length); };
   if(!matched(base) || !matched(theirs)) return mine;                  // an old save whose days have no ids: they can't be matched up
@@ -876,8 +851,6 @@ function histStep(h, plan, back){
 function syncWithScript(plan, knownList, breakdown, scriptId){
   const switched = !!(plan && plan.scriptId) && plan.scriptId !== scriptId;
   const rec = reconcile(plan, breakdown);
-  // Every scheduled scene gone at once (the script was cleared or replaced): keep the schedule as it was under Versions
-  if(rec.removed.length && !rec.plan.days.some((d) => d.scenes.length)) rec.plan.versions = saveVersion(normalize(plan), "Before the script changed", "", 0, true).versions;
   const scenes = (breakdown && breakdown.scenes || []).filter((s) => s.id);
   const known = new Set(Array.isArray(knownList) ? knownList : []);
   const added = known.size ? scenes.filter((s) => !known.has(s.id)).map((s) => s.id) : [];
@@ -956,7 +929,7 @@ function dayShots(day, shotMap){
   return { scenes, total: scenes.reduce((a, s) => a + s.shots.length, 0) };
 }
 
-const api = { VERSION_MAX, cleanVersions, saveVersion, restoreVersion, deleteVersion, scheduleFacts, compareVersion, dayFits, planCost, improvePlan, cleanAvail, availOff, setAvail, availRuns, unavailOn, DEFAULTS, MAX_DAYS, CAST_TYPES, locRoot, groupLocs, ungroupLoc, splitPlace, renamePlace, fmtEighths, parseISO, shootDates, planDates, analyzeOpts, mainScript, planPlace, planAt, plannedScripts, normalize, resizeDays, reconcile, sceneMap, dayStats, autoSchedule, stripOrder, fitScore, suggestDay, dood, validate,
+const api = { VERSION_MAX, cleanVersions, saveVersion, restoreVersion, deleteVersion, scheduleFacts, compareVersion, dayFits, planCost, improvePlan, cleanAvail, availOff, setAvail, availRuns, unavailOn, DEFAULTS, MAX_DAYS, CAST_TYPES, locRoot, groupLocs, ungroupLoc, splitPlace, renamePlace, fmtEighths, parseISO, shootDates, planDates, analyzeOpts, normalize, resizeDays, reconcile, sceneMap, dayStats, autoSchedule, stripOrder, fitScore, suggestDay, dood, validate,
   EXTRA_KINDS, cleanExtras, moveSceneIn, moveManyIn, sortDay, stripMatch, castIds, placeScenes, STATUSES, statusOf, setStatus, cleanWhere, whereOf, sunTimes, hmIn, TIME_DEFAULTS, timeSettings, estOf, dayTimes, timetable, toMin, toHM, histKey, histNew, histRemember, histSaved, histStep, mergePlans, syncWithScript, callsheetsStale, sceneLook, sceneChanges, acceptChanges, shotsBySceneId, dayShots };
 if(typeof module !== "undefined" && module.exports) module.exports = api; else root.CampProduction = api;
 })(typeof window !== "undefined" ? window : this);

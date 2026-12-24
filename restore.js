@@ -2,7 +2,7 @@
    The file is one made by "Download backup…" (backup.js), or one of the nightly whole-database files (camp-db-….json).
    Nothing here writes on its own. plan() compares the file with the project as it is now, part by part, and says in words
    what a restore would change. apply() writes only the parts that were ticked, through the functions index.html hands it.
-     Put back in place:  each script's schedule, the breakdown, layouts and calendar (Firebase, projects/<pid>), storyboard drawings
+     Put back in place:  the schedule, breakdown, layouts and calendar (Firebase, projects/<pid>), storyboard drawings
                          (Firebase, rooms/<room>/storyboard) and treatments (Drive, only while nobody has the treatment open).
      Saved as a copy:    script text, as a new script in the Script library. The editor keeps a live copy of a script and its
                          own Version history, so a script in the project is never overwritten from here.
@@ -12,7 +12,7 @@
    (restoring it undoes the restore); a part that changed since the preview, or that couldn't be read, is left alone. */
 (function (root) {
 "use strict";
-const PROJECT_PARTS = [["breakdown", "breakdown", "Breakdown"], ["layouts", "layouts", "Layouts"], ["calendar", "calendar", "Calendar"]];
+const PROJECT_PARTS = [["schedule", "production", "Schedule"], ["breakdown", "breakdown", "Breakdown"], ["layouts", "layouts", "Layouts"], ["calendar", "calendar", "Calendar"]];
 const BOARD_KEYS = ["aspect", "order", "blockSets", "panels"];   // what a storyboard keeps (its "lock" is live state, never restored)
 const SHOT_WORDS = ["size", "angle", "move", "lens", "equip", "desc", "notes"];   // the same fields shotkeys.js tells shots apart by
 const BATCH = 4e6;          // characters per write: Firebase refuses a single write over 16 MB
@@ -65,7 +65,7 @@ function fromDatabase(db, pid, opts){
   const p = (db.projects || {})[pid], o = opts || {};
   if(!p || typeof p !== "object") throw new Error("That file has no such project in it.");
   const project = { name: p.name || "", status: p.status || "", createdAt: p.createdAt || 0, scripts: p.scripts || {} };
-  ["production", "schedules"].concat(PROJECT_PARTS.map((x) => x[1])).forEach((k) => { if(p[k] != null) project[k] = p[k]; });
+  PROJECT_PARTS.forEach(([, k]) => { if(p[k] != null) project[k] = p[k]; });
   const scripts = Object.keys(p.scripts || {}).map((id) => {
     // every room the script has used; the one with the most in it is taken as the newest
     const boards = Object.keys((db.scriptRooms || {})[id] || {}).map((r) => ((db.rooms || {})[r] || {}).storyboard).filter((b) => b && typeof b === "object");
@@ -73,22 +73,6 @@ function fromDatabase(db, pid, opts){
     return { id, title: "", storyboards: boards };
   });
   return { kind: "camp-project-backup", v: 1, source: "database", at: new Date(o.at || 0).toISOString(), pid, project, scripts, missing: [], notes: [] };
-}
-
-/* ---------------- schedules ---------------- */
-// Every script has its own schedule. The first one planned is kept at `production`, the others at `schedules/<script>`: the same
-// rule as planPlace in production.js. An old save may not say which script it's for: then it's the project's first script.
-const mainScript = (project) => project.production ? String(project.production.scriptId || Object.keys(project.scripts || {})[0] || "") : "";
-function schedules(project){   // script id -> its schedule
-  const out = {}; if(tidy(project.production)) out[mainScript(project)] = project.production;
-  Object.keys(project.schedules || {}).forEach((id) => { if(tidy(project.schedules[id])) out[id] = project.schedules[id]; });
-  return out;
-}
-// Where a script's schedule goes. `first`: the script to use `production` for when nothing is there yet.
-function schedulePlace(project, sid, first){
-  if(!sid) return "production";
-  if((project.schedules || {})[sid]) return "schedules/" + sid;
-  return tidy(project.production) ? (mainScript(project) === sid ? "production" : "schedules/" + sid) : sid === first ? "production" : "schedules/" + sid;
 }
 
 /* ---------------- storyboards ---------------- */
@@ -152,11 +136,8 @@ const FACTS = {
     const days = list(p.days);
     return count(days.length, "shoot day") + " with " + count(days.reduce((t, d) => t + list(d && d.scenes).length, 0), "scene") + " placed" + (p.updatedAt ? ", last changed " + when(p.updatedAt) : "");
   },
-  // "@cats" is the project's own categories (elements.js setCats), kept beside the scripts' breakdowns and put back with them
-  breakdown(p){ const k = Object.keys(p || {}).filter((sid) => sid !== "@cats"), cats = size(((p || {})["@cats"] || {}).names);
-    const t = k.length ? count(k.reduce((t, sid) => t + size(flat(p[sid])), 0), "breakdown entry", "breakdown entries") + (k.length > 1 ? " across " + k.length + " scripts" : "") : cats ? "" : "no breakdown";
-    return [t, cats ? count(cats, "category change") : ""].filter(Boolean).join(" and "); },
-  layouts(p){ const all = Object.values(p || {}), bin = all.filter((l) => l && l.items && l.items._bin).length, n = all.length - bin; return (n ? count(n, "layout") : "no layouts") + (bin ? " and " + bin + " in the Bin" : ""); },
+  breakdown(p){ const k = Object.keys(p || {}); return k.length ? count(k.reduce((t, sid) => t + size(flat(p[sid])), 0), "breakdown entry", "breakdown entries") + (k.length > 1 ? " across " + k.length + " scripts" : "") : "no breakdown"; },
+  layouts(p){ return size(p) ? count(size(p), "layout") : "no layouts"; },
   calendar(p){ return size(p) ? count(size(p), "calendar entry", "calendar entries") : "no calendar entries"; }
 };
 const EFFECT = {
@@ -169,10 +150,8 @@ const EFFECT = {
   },
   breakdown(b, n){
     const d = { back: [], gone: [], changed: [] };
-    new Set(Object.keys(b || {}).concat(Object.keys(n || {}))).forEach((sid) => { if(sid === "@cats") return; const x = delta(flat((b || {})[sid]), flat((n || {})[sid])); d.back.push(...x.back); d.gone.push(...x.gone); d.changed.push(...x.changed); });
-    const cats = (p) => ((p || {})["@cats"] || {}).names || {};
-    const c = effect(delta(cats(b), cats(n)), "category change", "category changes", (id) => String((cats(b)[id] || cats(n)[id] || {}).l || ""));
-    return [effect(d, "breakdown entry", "breakdown entries"), c && "Categories: " + c.charAt(0).toLowerCase() + c.slice(1)].filter(Boolean).join(" ");
+    new Set(Object.keys(b || {}).concat(Object.keys(n || {}))).forEach((sid) => { const x = delta(flat((b || {})[sid]), flat((n || {})[sid])); d.back.push(...x.back); d.gone.push(...x.gone); d.changed.push(...x.changed); });
+    return effect(d, "breakdown entry", "breakdown entries");
   },
   layouts(b, n){ return effect(delta(b, n), "layout", "layouts", (id) => String((((b || {})[id] || (n || {})[id]) || {}).name || "")); },
   calendar(b, n){ return effect(delta(b, n), "calendar entry", "calendar entries", (id) => { const e = ((b || {})[id] || (n || {})[id]) || {}; return String(e.title || "") + (e.d ? " on " + e.d : ""); }); }
@@ -188,24 +167,16 @@ const unread = (b, kind, s) => (b.missing || []).some((m) => m && m.what === UNR
 //        | "blocked" (can't be read now, so it won't be overwritten) | "unlinked" (the script isn't in this project) | "sheet"
 function plan(backup, now, opts){
   const o = opts || {}, when = o.when || ((t) => new Date(t).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }));
-  const parts = [], cautions = [], live = {}; (now.scripts || []).forEach((s) => { live[s.id] = s; });
+  const parts = [], cautions = [];
   const add = (p) => { p.tag = p.tag || { differs: "Different", same: "Same as now", unknown: "Not in the backup", none: "Not in the backup", blocked: "Can't be read now", unlinked: "Not in this project", sheet: "In Google Sheets" }[p.state]; p.can = p.state === "differs"; p.lines = (p.lines || []).filter(Boolean); p.warn = p.warn || ""; parts.push(p); return p; };
 
-  const wasPlans = schedules(backup.project), isPlans = schedules(now.project), first = mainScript(backup.project);
-  const planned = Object.keys(wasPlans).concat(Object.keys(isPlans).filter((id) => !(id in wasPlans)));
-  const nameOf = (sid) => { const s = (now.scripts || []).concat(backup.scripts || []).find((x) => x.id === sid && x.title); return s ? s.title : "a script that has left the project"; };
-  (planned.length ? planned : [""]).sort((a, b) => (b === first) - (a === first)).forEach((sid, i) => {
-    const b = wasPlans[sid], n = isPlans[sid], diff = JSON.stringify(tidy(b)) !== JSON.stringify(tidy(n));
-    add({ id: i ? "schedule:" + sid : "schedule", kind: "schedule", script: sid, first, group: "The project", title: planned.length > 1 ? "Schedule for “" + nameOf(sid) + "”" : "Schedule", how: "put", state: diff ? "differs" : "same", sig: markOf(n),
-      warn: diff && sid && !live[sid] ? "This script isn't in the project now. Its schedule won't show until the script is linked to the project again." : "",
-      lines: diff ? ["In the backup: " + FACTS.schedule(tidy(b) && b, when) + ". Now: " + FACTS.schedule(tidy(n) && n, when) + ".", EFFECT.schedule(tidy(b) && b, tidy(n) && n)] : [FACTS.schedule(tidy(n) && n, when).replace(/^./, (c) => c.toUpperCase()) + "."] });
-  });
   PROJECT_PARTS.forEach(([id, key, title]) => {
     const b = backup.project[key], n = now.project[key], diff = JSON.stringify(tidy(b)) !== JSON.stringify(tidy(n));
     add({ id, kind: "project", key, group: "The project", title, how: "put", state: diff ? "differs" : "same", sig: markOf(n),
       lines: diff ? ["In the backup: " + FACTS[id](tidy(b) && b, when) + ". Now: " + FACTS[id](tidy(n) && n, when) + ".", EFFECT[id](tidy(b) && b, tidy(n) && n)] : [FACTS[id](tidy(n) && n, when).replace(/^./, (c) => c.toUpperCase()) + "."] });
   });
 
+  const live = {}; (now.scripts || []).forEach((s) => { live[s.id] = s; });
   (backup.scripts || []).forEach((s) => {
     const t = live[s.id] || null, group = (t && t.title) || s.title || "A script";
     const nowhere = "This script isn't in the project now, so there is nowhere to put this back. Link the script to the project first.";
@@ -285,16 +256,11 @@ function batches(entries){
   return out;
 }
 const WRITE = {
-  // One script's schedule. The others aren't touched.
-  async schedule(p, pl, fresh, io){
-    const b = schedules(pl.backup.project)[p.script], at = "projects/" + pl.now.pid + "/" + schedulePlace(fresh.project, p.script, p.first);
-    const says = b && mainScript({ production: b, scripts: fresh.project.scripts }) === p.script && at.endsWith("/production");   // already clear which script it's for
-    await io.update({ [at]: !b ? null : says ? b : Object.assign({}, b, { scriptId: p.script }) });
-  },
   // Each entry is written at its own path, which is where the database rules allow it; entries added since go in the same write
   async project(p, pl, fresh, io){
     const at = "projects/" + pl.now.pid + "/" + p.key, b = pl.backup.project[p.key], n = fresh.project[p.key], entries = [];
-    new Set(Object.keys(b || {}).concat(Object.keys(n || {}))).forEach((id) => { entries.push([at + "/" + id, b && tidy(b[id]) ? b[id] : null]); });
+    if(p.key === "production") entries.push([at, tidy(b) ? b : null]);
+    else new Set(Object.keys(b || {}).concat(Object.keys(n || {}))).forEach((id) => { entries.push([at + "/" + id, b && tidy(b[id]) ? b[id] : null]); });
     for(const w of batches(entries)) await io.update(w);
   },
   async storyboard(p, pl, fresh, io, notes){
@@ -333,7 +299,7 @@ const WRITE = {
     // its own script, as the Library's Duplicate makes one: a fresh identity and its new name on the title page
     doc.meta = Object.assign(doc.meta && typeof doc.meta === "object" ? doc.meta : {}, { pid: "", fileId: "", rev: 0, createdAt: new Date(io.now ? io.now() : Date.now()).toISOString() });
     if(doc.title && typeof doc.title === "object") doc.title.title = p.copyName; else doc.title = { title: p.copyName, writtenby: "", name: "", contact: "" };
-    const r = await io.post({ action: "save", name: p.copyName, copyOf: p.script, doc });
+    const r = await io.post({ action: "save", name: p.copyName, doc });
     if(!r || r.ok !== true || !r.saved) throw new Error((r && r.error) || "Drive didn't save it.");
   }
 };
@@ -343,7 +309,7 @@ const WRITE = {
 async function apply(pl, picked, fresh, io){
   const done = [], failed = [], notes = [], again = plan(pl.backup, fresh, pl.opts);
   for(const p of pl.parts.filter((x) => x.can && picked.indexOf(x.id) >= 0)){
-    const what = (p.group === "The project" ? "the " : "“" + p.group + "”: the ") + p.title.replace(/^./, (c) => c.toLowerCase());
+    const what = (p.group === "The project" ? "the " : "“" + p.group + "”: the ") + p.title.toLowerCase();
     try{
       const f = again.parts.find((x) => x.id === p.id);
       if(p.how !== "copy" && (!f || f.sig !== p.sig)) throw new Error(f && f.state === "blocked" ? "It couldn't be read just now, so it was left alone. Try again in a minute." : "It changed while you were looking at the preview, so it was left alone. Restore again to see how it stands now.");
