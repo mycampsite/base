@@ -100,6 +100,7 @@ function board(boards){
 const shotWords = (sh) => JSON.stringify(SHOT_WORDS.map((f) => String(sh && sh[f] != null ? sh[f] : "").replace(/\s+/g, " ").trim()));
 // Drawings are kept by shot number. If shots were deleted or moved since the backup, an old drawing can land on another shot:
 // how many of the backup's drawn shots read differently now (off), or aren't there any more (gone).
+const everyShot = (sl) => (sl.shots || []).concat(...(sl.removed || []).map((sc) => sc.shots || []));   // scenes removed on the storyboard keep their shots and drawings
 function drift(panels, then, now){
   const was = {}, is = {}; let off = 0, gone = 0;
   (then || []).forEach((s) => { was[fbKey(s.key)] = s; }); (now || []).forEach((s) => { is[fbKey(s.key)] = s; });
@@ -192,7 +193,7 @@ function plan(backup, now, opts){
       const diff = JSON.stringify(tidy(b)) !== JSON.stringify(tidy(n)), shots = (p) => Object.keys(p).filter((k) => !/^bin_/.test(k) && drawn(p[k])).length;
       const d = delta(bp, np), other = ["order", "aspect", "blockSets"].filter((k) => JSON.stringify(tidy(b && b[k])) !== JSON.stringify(tidy(n && n[k]))).map((k) => ({ order: "the order of the shots", aspect: "the frame shape", blockSets: "the saved 3D locations" }[k]));
       const bits = []; if(d.changed.length) bits.push("changes the drawings on " + count(d.changed.length, "shot") + " back"); if(d.gone.length) bits.push("clears " + count(d.gone.length, "shot") + " drawn since the backup"); if(d.back.length) bits.push("brings back the drawings on " + count(d.back.length, "shot")); if(other.length) bits.push("puts back " + and(other));
-      const dr = s.shotlist && t.shotlist ? drift(bp, s.shotlist.shots, t.shotlist.shots) : null;
+      const dr = s.shotlist && t.shotlist ? drift(bp, everyShot(s.shotlist), everyShot(t.shotlist)) : null;
       add(Object.assign(sb, { state: diff ? "differs" : "same", sig: markOf(n) + "/" + t.storyboards.length, board: b,
         lines: diff ? ["In the backup: " + count(shots(bp), "shot") + " with drawings. Now: " + shots(np) + ".", bits.length ? "Restoring " + and(bits) + "." : ""] : [count(shots(np), "shot") + " with drawings."],
         warn: !diff ? "" : dr && (dr.off || dr.gone) ? "The Shot List has changed since this backup: " + and([dr.off ? count(dr.off, "drawn shot") + (dr.off === 1 ? " reads" : " read") + " differently now" : "", dr.gone ? count(dr.gone, "drawn shot") + (dr.gone === 1 ? " is" : " are") + " no longer there" : ""].filter(Boolean)) + ". Drawings are kept by shot number, so if shots were deleted or moved since, some may land on a different shot. Check the storyboard afterwards."

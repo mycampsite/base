@@ -216,6 +216,39 @@ let BASE = "";
     if(SHOTS.map((x) => x.desc).sort().join() !== "One,Three,Two") throw new Error("expected the shot back, got " + JSON.stringify(SHOTS));
   });
   SHOTS = [];
+  // like the main script: scenes keep their numbers, a removed scene is listed apart with its shots
+  const scenesOf = (edits) => {
+    const st = { order: ["s1", "s2", "s3"], names: { s1: "HOUSE", s2: "YARD", s3: "SHED" }, removed: [], sent: [] };
+    st.data = () => { const sc = (k) => Object.assign({ id: k, no: k[1], n: +k[1], ie: "INT", set: st.names[k], dn: "Day", cast: "", heading: "INT  ·  " + st.names[k] + "  ·  Day" }), shot = (k) => ({ key: "shot:" + k + ":1", scene: +k[1], shot: k[1] + "A", desc: "In " + k, status: "Planned" });
+      return Object.assign({ ok: true, scenes: st.order.map(sc), shots: st.order.map(shot) }, edits ? { sceneEdits: 1, moved: st.order.join() !== st.order.slice().sort().join() ? 1 : 0, removed: st.removed.map((k) => Object.assign(sc(k), { key: k, at: "2026-12-24T00:00:00Z", shots: [shot(k)] })) } : {}); };
+    st.route = (p) => p.route(/\/api/, (r) => {
+      let q = {}; try{ q = JSON.parse(r.request().postData() || "{}"); }catch(_e){}
+      const get = /shotlistdata/.test(r.request().url() + (q.action || "")); if(!get && q.action !== "sb_editscene") return r.fallback();
+      if(!get){ st.sent.push(q); const k = q.sceneId;
+        if(q.op === "rename") st.names[k] = String(q.set).toUpperCase();
+        if(q.op === "move"){ st.order = st.order.filter((x) => x !== k); st.order.splice(q.after ? st.order.indexOf(q.after) + 1 : 0, 0, k); }
+        if(q.op === "remove"){ st.order = st.order.filter((x) => x !== k); st.removed.push(k); }
+        if(q.op === "putback"){ st.removed = st.removed.filter((x) => x !== k); st.order.push(k); st.order.sort(); } }
+      r.fulfill({ json: st.data() });
+    });
+    return st;
+  };
+  const sceneHeads = (p) => p.evaluate(() => [...document.querySelectorAll(".sceneSection")].map((x) => x.querySelector(".h").textContent.split(" ")[1] + " " + x.querySelector(".sub").textContent.split(" ")[0]).join());
+  { const st = scenesOf(true);
+    await page(browser, "storyboard: a scene can be renamed, moved, removed and put back", "/storyboard.html?fileId=f1", async (p) => {
+      await st.route(p); await p.reload(); await p.waitForSelector(".sceneMore");
+      const pick = async (i, label) => { await p.locator(".sceneMore").nth(i).click(); await p.getByRole("menuitem", { name: label }).click(); };
+      const settled = async (want, what) => { await p.waitForTimeout(500); await p.waitForFunction(() => !document.body.classList.contains("sbHeld")); await p.waitForTimeout(200); const got = await sceneHeads(p); if(got !== want) throw new Error("expected " + what + ": " + want + ", got " + got); };
+      await pick(1, /^Rename/); await p.fill("#rnSet", "garden"); await p.click(".modalBox button[type=submit]"); await settled("1 HOUSE,2 GARDEN,3 SHED", "the new name");
+      await pick(2, /^Move/); await p.selectOption("#msAt", { index: 0 }); await p.click(".modalBox button[type=submit]"); await settled("3 SHED,1 HOUSE,2 GARDEN", "scene 3 first, with its number");
+      await pick(1, /^Remove/); await p.getByRole("button", { name: "Remove", exact: true }).click(); await settled("3 SHED,2 GARDEN", "scene 1 gone");
+      await p.click("#goneBtn"); await p.locator(".binRow button").first().click(); await settled("1 HOUSE,2 GARDEN,3 SHED", "scene 1 back");
+      if(st.sent.map((q) => q.op + " " + q.sceneId).join() !== "rename s2,move s3,remove s1,putback s1") throw new Error("sent " + JSON.stringify(st.sent));
+    }); }
+  { const st = scenesOf(false);
+    await page(browser, "storyboard: before the main script can edit scenes, the page doesn't offer it", "/storyboard.html?fileId=f1", async (p) => {
+      await st.route(p); await p.reload(); await p.waitForSelector(".sceneSection .h"); if(await p.locator(".sceneMore").count()) throw new Error("expected no scene menu");
+    }); }
   await page(browser, "pop-ups: a tick list answers with what's ticked, and Cancel answers no", "/library.html", async (p) => {
     const ask = () => p.evaluate(() => { window.__got = undefined; window.CampUI.pick("Which?", [{ id: "a", label: "A", on: true }, { id: "b", label: "B", on: false }], "Go").then((v) => { window.__got = v; }); });
     await ask(); await p.uncheck(".campDlgPicks [value=a]"); if(!(await p.isDisabled(".campDlgOk"))) throw new Error("expected the button off with nothing ticked");

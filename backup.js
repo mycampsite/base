@@ -35,7 +35,7 @@ async function collect(pid, from, opts){
       attempt("Casting and locations for " + name(), () => read("boarddata"), null)
     ]);
     if(tr && tr.exists !== false && tr.doc) s.treatment = tr.doc;
-    if(sl) s.shotlist = { scenes: sl.scenes || [], shots: sl.shots || [] };
+    if(sl) s.shotlist = Object.assign({ scenes: sl.scenes || [], shots: sl.shots || [] }, sl.removed && sl.removed.length ? { removed: sl.removed } : {});   // removed: scenes taken off the storyboard, with their shots
     if(bo) s.board = { cast: bo.cast || [], locations: bo.locations || [] };
     // Drawings: the live room, plus any retired room (after a password change they wait there until the storyboard is next opened)
     const live = (res && res.live) || {}, rooms = [live.room].concat(Array.isArray(live.prev) ? live.prev : []).filter((r, i, a) => r && a.indexOf(r) === i);
