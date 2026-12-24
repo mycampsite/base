@@ -572,12 +572,12 @@ try { var s0 = JSON.parse(localStorage.getItem("Camp_HUB_SESSION_V1") || "null")
 } catch (_e) {}
 </script>
 
-<script src="breakdown.js" defer></script>
+<script src="breakdown.js?v=2" defer></script>
 <script src="production.js?v=7" defer></script>
 <script src="shottime.js?v=3" defer></script>
-<script src="elements.js?v=7" defer></script>
+<script src="elements.js?v=8" defer></script>
 <script src="prodpanel.js?v=17" defer></script>
-<script src="bdpanel.js?v=23" defer></script>
+<script src="bdpanel.js?v=24" defer></script>
 <script src="board.js?v=3" defer></script>
 <script src="boardpanel.js?v=5" defer></script>
 <script src="layouts.js?v=4" defer></script>
@@ -1880,7 +1880,7 @@ async function sendExport(kind, fileId, retried, extra) {
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (_e) {}
   // the Breakdown tab's element sheets go with the schedule and call sheets (the Schedule sheet gets Breakdown + Elements tabs)
   let breakdown = null;
-  if((kind === "schedule" || kind === "callsheets" || kind === "budget") && window.CampBdPanel && window.CampBdPanel.payload){ try{ breakdown = await window.CampBdPanel.payload(current.pid, fileId); }catch(_e){ breakdown = null; } }
+  if((kind === "schedule" || kind === "callsheets" || kind === "budget" || kind === "productiondocs") && window.CampBdPanel && window.CampBdPanel.payload){ try{ breakdown = await window.CampBdPanel.payload(current.pid, fileId); }catch(_e){ breakdown = null; } }
   // call / shoot / wrap per scene, the meal, company moves, place, sun and weather: worked out in the hub, laid out by the Schedule sheet
   let times = null;
   if ((kind === "schedule" || kind === "callsheets") && window.CampProdPanel && window.CampProdPanel.timetable) { try { times = await window.CampProdPanel.timetable(current.pid); } catch (_e) { times = null; } }

@@ -581,9 +581,10 @@ async function payload(pid, sid){
     if(!res || res.ok === false || !res.doc) return null;
     doc = res.doc;
   }
-  const bd = B.analyze(doc, planOpts(p));
+  const opts = planOpts(p), bd = B.analyze(doc, opts);
   sync(pid, sid, p, hub.canEdit(p));
-  return E.sheetPayload(E.build(doc, bd, storeOf(pid, sid)));
+  const st = storeOf(pid, sid), model = E.build(doc, bd, st);
+  return E.sheetPayload(model, E.enrich(bd, model, st, opts));
 }
 
 /* ---------- rendering ---------- */

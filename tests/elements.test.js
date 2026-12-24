@@ -524,5 +524,45 @@ test("continuity: a prop that cracks stays cracked; how a thing first looks, or 
     ["scene", "INT. CAR - NIGHT"], ["action", "Maggie studies the map. Frank cleans the shotgun."]]).filter((x) => x.type === "CONDITION CHANGE"), []);
 });
 
+// ---- What is really on screen: "not even a bird singing", "like a dog", "a photo of a horse" ----
+const oneLine = (t) => run([["scene", "EXT. FIELD - DAY"], ["action", t], ["scene", "INT. SHED - DAY"]].concat(...["TOM", "ANNA", "MIA", "LEO", "SAM", "PRIYA", "KAI", "JUNO"].map((c) => [["character", c], ["dialogue", "Hi."]])));
+test("script lines read in context: nothing tagged that isn't there, nothing real missed", () => {
+  const bad = []; let n = 0;
+  require("fs").readFileSync(require("path").join(__dirname, "fixtures/context-lines.txt"), "utf8").split("\n").forEach((l) => {
+    if(!l || /^[#~]/.test(l)) return;
+    const [t, plus, minus] = l.split("|").map((x) => x.trim()), b = oneLine(t), s = b.scenes[0];
+    const has = (x) => { const [c, w] = x.slice(1).split(":"); return c === "f" ? s.flags.includes(w) : (s.els[c] || []).some((k) => !w || b.elements[k].name.toLowerCase().includes(w) || (s.hits[k] || []).some((h) => h.toLowerCase().includes(w))); };
+    plus.split(" ").filter(Boolean).forEach((x) => { n++; if(!has(x)) bad.push("missed " + x.slice(1) + ": " + t); });
+    minus.split(" ").filter(Boolean).forEach((x) => { n++; if(has(x)) bad.push("wrong " + x.slice(1) + ": " + t); });
+  });
+  assert.ok(n > 550, "checks read: " + n); assert.deepStrictEqual(bad, []);
+});
+
+test("blanking keeps every letter in its place", () => {
+  ["It was silent, not even a bird singing.", "He runs like a dog.\nA photo of a horse.", "", "“NO DOGS”"].forEach((t) => { const r = B.real(t); assert.strictEqual(r.length, t.length); for(let i = 0; i < t.length; i++) assert.ok(r[i] === t[i] || r[i] === "·"); });
+});
+
+test("only talking about something in a later scene doesn't bring it there", () => {
+  const b = run([["scene", "EXT. YARD - DAY"], ["action", "TOM pats a horse and loads a rifle."], ["scene", "INT. BAR - DAY"], ["character", "TOM"], ["dialogue", "I left the horse at home. The rifle too."]]);
+  assert.deepStrictEqual(names(b, 2, "animals"), []); assert.deepStrictEqual(names(b, 2, "weapons"), []);
+});
+
+test("taking a tag out takes what came with it, the flag too, and Sync sends that", () => {
+  const d = doc([["scene", "EXT. YARD - DAY"], ["action", "A dog runs past. TOM lifts a rifle."], ["character", "TOM"], ["dialogue", "Hi."], ["scene", "EXT. ROAD - DAY"], ["action", "A dog sleeps."]]), bd = B.analyze(d);
+  const sent = (st) => { const m = E.build(d, bd, st); return { m, p: E.sheetPayload(m, E.enrich(bd, m, st, {})) }; };
+  let r = sent({}); assert.ok(r.p.scenes.l0.f.includes("animals") && r.p.scenes.l0.f.includes("weapons"));
+  r = sent(E.untag({}, "l0", "animals|dog"));
+  assert.deepStrictEqual(names(r.m, 1, "wrangler"), []); assert.ok(!r.p.scenes.l0.f.includes("animals")); assert.ok(r.p.scenes.l4.f.includes("animals"));
+  r = sent(E.drop({}, "animals|dog")); assert.ok(!r.p.scenes.l0.f.includes("animals") && !r.p.scenes.l4.f.includes("animals"));
+  r = sent(E.untag({}, "l0", "weapons|rifle")); assert.ok(!names(r.m, 1, "labor").includes("Armourer")); assert.ok(!r.p.scenes.l0.f.includes("weapons"));
+  r = sent(E.tag(E.untag({}, "l0", "animals|dog"), "l0", "animals", "Dog")); assert.ok(r.p.scenes.l0.f.includes("animals"));
+  assert.strictEqual(E.sheetPayload(r.m).scenes.l0.f, undefined);
+});
+
+test("a child in the cast keeps the children flag even if the chaperone tag is taken out", () => {
+  const d = doc([["scene", "INT. HALL - DAY"], ["action", "ELLIE (8) waves."], ["character", "ELLIE"], ["dialogue", "Hi."]]), bd = B.analyze(d), st = E.untag({}, "l0", "labor|child chaperone");
+  assert.ok(E.enrich(bd, E.build(d, bd, st), st, {}).scenes[0].flags.includes("minors"));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if(failed) process.exit(1);

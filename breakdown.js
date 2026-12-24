@@ -139,7 +139,220 @@ const BG_SMALL_ = /\b(patrons|diners|customers|shoppers|passers-by|passersby|pas
 // Private residential exterior spaces — filming here is on private property, so it's kept out of the
 // public-outdoor-location permit count (unlike a street, park or other public exterior).
 const BG_PRIVATE_EXT_ = /\b(BACK ?YARD|FRONT ?YARD|YARD|GARDEN|DRIVEWAY|PORCH|PATIO|DECK|BALCONY|CARPORT|GARAGE)\b/;
-const BG_EMPTY_ = /\b(empty|deserted|abandoned|alone|closed for the night|after hours)\b/i;
+const BG_EMPTY_ = /\b(empty|deserted|abandoned|alone|closed for the night|after hours|not a soul|no one (?:around|about|here|else)|nobody (?:around|about|here|else))\b/i;
+
+// ---------- What is really on screen ----------
+// A word in the action isn't always a thing in the shot: "not even a bird singing", "he runs like a dog", "they talk about
+// the car", "a photo of a horse", "a dog barks in the distance". bgReal_ returns the same text, letter for letter the same
+// length, with those words blanked out (·), so every word list that reads it only sees what has to be there on the day.
+// It is careful the other way too: "the dog doesn't move" and "no one sees the gun" keep the dog and the gun.
+//   people = true: only what tells whether a PERSON is there (someone who is only heard still has to be cast)
+//   heard  = an array to fill with sounds that come from out of shot ("Dog bark")
+const BGR_BEAST_ = "dogs?|pupp(?:y|ies)|hounds?|cats?|kittens?|horses?|pon(?:y|ies)|birds?|parrots?|chickens?|chooks?|cows?|sheep|lambs?|goats?|pigs?|kangaroos?|wallab(?:y|ies)|koalas?|snakes?|spiders?|rabbits?|possums?|lizards?|cattle|ducks?|geese|goose|budgies?|cockatoos?|ferrets?|hamsters?|fish|goldfish|kelpies?|heelers?|labradors?|terriers?|poodles?|greyhounds?|sheepdogs?|mare|stallion|foal|bulls?|calf|calves|magpies?|crows?|galahs?|lorikeets?|emus?|wombats?|goannas?|camels?|donkeys?|alpacas?|mouse|mice|rats?|bees?|frogs?|crabs?|seagulls?|gulls?|owls?|roosters?|kookaburras?|wolf|wolves|bears?|lions?|tigers?|elephants?|dinosaurs?|dragons?|sharks?";
+const BGR_RIDE_ = "cars?|trucks?|vans?|bus(?:es)?|taxis?|utes?|motorbikes?|motorcycles?|scooters?|tractors?|caravans?|ambulances?|boats?|ships?|yachts?|ferry|trams?|trains?|helicopters?|choppers?|planes?|jets?|fire (?:truck|engine)s?|police cars?|tanks?";
+const BGR_ARMS_ = "guns?|pistols?|revolvers?|rifles?|shotguns?|handguns?|knife|knives|swords?|axes?|machetes?|crossbows?|grenades?";
+const BGR_CRY_ = "bark(?:s|ing)?|howl(?:s|ing)?|yap(?:s|ping)?|meows?|meowing|yowl(?:s|ing)?|whinn(?:y|ies|ying)|neigh(?:s|ing)?|moo(?:s|ing)?|bleat(?:s|ing)?|baa(?:s|ing)?|cluck(?:s|ing)?|crow(?:s|ing)?|growl(?:s|ing)?|whimper(?:s|ing)?|whin(?:e|es|ing)|cry|cries|crying|wail(?:s|ing)?|scream(?:s|ing)?|chirp(?:s|ing)?|tweet(?:s|ing)?|twitter(?:s|ing)?|sing(?:s|ing)?|warbl(?:e|es|ing)|squawk(?:s|ing)?|caw(?:s|ing)?|cackl(?:e|es|ing)|screech(?:es|ing)?|honk(?:s|ing)?|hoot(?:s|ing)?|quack(?:s|ing)?|call(?:s|ing)?|rev(?:s|ving)?|rumbl(?:e|es|ing)|roar(?:s|ing)?|backfir(?:e|es|ing)|blar(?:e|es|ing)|crack(?:s|ing)?|ring(?:s|ing)?(?: out)?|echo(?:es|ing)?|sound(?:s|ing)?|go(?:es)? off";
+const BGR_FAR_ = "in the distance|far off|far away|far-off|somewhere|off-?\\s?screen|off camera|o\\.s\\.|\\(o\\.?s\\.?\\)|outside|next door|(?:in|from) the next room|(?:from )?upstairs|(?:from )?downstairs|through the walls?|from (?:outside|somewhere|afar)|down the (?:street|road)";
+const BGR_ADV_ = "(?:suddenly |faintly |softly |loudly |starts? |begins? |starts? to |begins? to |is |are |keeps? )?";
+// Where a run of describing words and a noun stops
+const BGR_STOP_ = /^(?:and|but|or|nor|as|while|when|then|than|so|because|if|unless|until|till|before|after|since|who|whom|whose|that|which|where|except|just|only|besides|in|on|at|with|by|from|to|into|onto|under|over|above|below|behind|beside|near|against|across|through|around|about|beyond|for|towards?|along|inside|outside|between|like|he|she|they|we|i|it|has|had|have|will|would|can|could)$/i;
+const BGR_BE_ = /^(?:is|are|was|were|be|been)$/i;
+const BGR_DET_ = /^(?:a|an|the|his|her|their|its|my|your|our|this|that|these|those|some|two|three|another|each|every)$/i;
+// From `i`, how far one thing goes ("a wet dog chasing a car"). o.be: carry on over is/are ("no birds are singing").
+function bgrThing_(t, i, o) {
+  o = o || {};
+  const re = /[A-Za-z0-9À-ɏ][A-Za-z0-9À-ɏ'’\-]*/g; let end = i, prev = "", n = 0, m;
+  re.lastIndex = i;
+  while ((m = re.exec(t)) !== null && n < 9) {
+    const gap = t.slice(end, m.index), w = m[0];
+    if (n ? !/^[ ]+$/.test(gap) : !/^[ "“'‘]*$/.test(gap)) break;
+    if (BGR_STOP_.test(w)) break;
+    if (!o.be && BGR_BE_.test(w)) break;
+    if (n && BGR_DET_.test(w) && !/^of$|ing$/i.test(prev)) break;
+    if (n && /^[A-Z]{2,}/.test(w) && !/^of$/i.test(prev) && !/^[A-Z]{2,}/.test(prev)) break;   // the next name starts
+    if (o.sign && n && /^(?:signs?|stickers?|posters?)$/i.test(w)) return i;                       // a NO DOGS sign is a sign
+    end = m.index + w.length; prev = w; n++;
+  }
+  return end;
+}
+// Sayings: nothing in them is on screen
+const BGR_SAYINGS_ = [
+  "wild goose chase", "elephant in the (?:room|corner)", "white elephant", "cat (?:has |'s )?got (?:his|her|your|their|the) tongue", "(?:lets? |letting )?the cat (?:is |'s )?(?:out of|outta) the bag",
+  "hold(?:s|ing)? (?:his|her|your|their) horses", "butterflies in (?:his|her|their|my|the) (?:stomach|belly|tummy|gut)", "frog in (?:his|her|their) throat", "black sheep", "sitting ducks?", "lion['’]s share", "(?:in )?the dog ?house", "puppy (?:love|fat|dog eyes|eyes)",
+  "pigs (?:might |may |will )?fly", "bull in a china shop", "fish out of water", "(?:other|bigger) fish to fry", "two birds with one stone", "beat(?:s|ing)? a dead horse", "crocodile tears", "straight from the horse['’]s mouth", "dog['’]s breakfast", "dog days", "smell(?:s|ing)? a rat", "rat race", "bird ?brain(?:ed)?", "crow['’]s feet", "as the crow flies", "deer in (?:the )?headlights", "kid in a (?:candy|lolly) (?:store|shop)", "eats? crow",
+  "jump(?:s|ed|ing)? the gun", "stick(?:s|ing)? to (?:his|her|their) guns", "could (?:cut|slice) (?:it |the air |the tension |the atmosphere )?with a knife", "cut(?:s|ting)? the (?:tension|air|atmosphere|silence) with a knife", "knife[- ]edge", "smoking gun", "hold(?:s|ing)? a gun to (?:his|her) head and make", "smoke and mirrors", "(?:go|goes|gone|went|going) up in smoke",
+  "(?:eyes|cheeks|heart|lungs|throat|mind|gut) (?:is |are |was |were )?(?:on fire|ablaze|burning)", "fire in (?:his|her|their) (?:eyes|belly)", "(?:burn(?:s|ing)?|ablaze|aflame) with (?:shame|rage|anger|embarrassment|desire|jealousy|envy|curiosity|hate|hatred|love|fever)", "fir(?:e|es|ed|ing) (?:him|her|them|the \\w+|his \\w+|her \\w+) (?:on the spot|from (?:the|his|her) job)",
+  "(?:explod|erupt|burst)(?:e|es|s|ed|ing)? (?:with|into|in) (?:laughter|applause|tears|anger|rage|joy|song|cheers|giggles|a (?:laugh|grin|smile))", "(?:storm|hail|flood|floods|wave|waves|river|rivers|sea|ocean|avalanche|explosion|thunder|roar|burst|barrage) of (?:applause|laughter|tears|emotions?|relief|nausea|grief|anger|rage|faces|people|bodies|heads|hands|umbrellas|phones|abuse|questions|colou?r|light|memories|sound|noise|guilt|panic|sadness|heat)",
+  "(?:memories|emotions?|relief|light|sunlight|colou?r|feelings?) flood(?:s|ed|ing)?(?: (?:back|in|out))?", "(?:his|her|their|the|[A-Z][A-Za-z]+['’]s) (?:own )?blood (?:drains?|drained|draining|runs? cold|ran cold|boils?|boiling|freezes|froze|rush(?:es|ing)?|pumps?|pounds?)", "in cold blood", "flesh and blood", "blood,? sweat and tears",
+  "stab(?:s|bing)? (?:at (?:his|her|the|their) (?:food|plate|salad|dinner|keyboard|phone|screen|button|meal)|of (?:pain|guilt|jealousy|fear|regret))",
+  "drown(?:s|ed|ing)? (?:in|under) (?:paperwork|work|debt|emails?|bills|guilt|grief|sorrow|tears|self-pity|admin|noise)", "drown(?:s|ed|ing)? (?:his|her|their) sorrows", "drown(?:s|ed|ing)? (?:him|her|them|it|everything|[a-z]+) out", "(?:shoot|fire|throw|flash|toss|dart|cast|give|shot|threw|gave)(?:s|es|ing)? (?:(?:him|her|them|it|each other|everyone|the \\w+|[A-Z][A-Za-z]+) )?(?:back )?(?:a|an|another) (?:[a-z\\-]+ ){0,2}(?:look|glance|smile|grin|glare|wink|nod|stare|smirk|frown|wave|text|message|email|question|hug|kiss)",
+  "shoot(?:s|ing)? the (?:breeze|shit)", "shot (?:of|glass(?:es)?)", "photo ?shoots?", "chok(?:e|es|ed|ing) (?:up|back|down|on (?:his|her|their|the|a) (?:words|drink|coffee|tea|food|water|beer))", "air (?:guitar|quotes|drums?)", "finger[- ]guns?", "wolf[- ]whistles?", "cat[- ]?calls?", "waves? of", "piggy ?back(?:s|ing)?", "bear hugs?", "monkey bars", "horsing (?:around|about)", "baby of the family", "fight(?:s|ing)? a losing battle"
+];
+let BGR_RX_ = null;
+function bgrRx_() {
+  if (BGR_RX_) return BGR_RX_;
+  const r = function (s, f) { return new RegExp(s, f || "gi"); };
+  const D = "(?:a|an|the|his|her|their|its|my|our|some|two|three)";
+  BGR_RX_ = {
+    sayings: r("\\b(?:" + BGR_SAYINGS_.map(function (s) { return "(?:" + s + ")"; }).join("|") + ")(?![A-Za-z])"),
+    none: r("\\b(?:not (?:even )?(?:a single|one single|a|an|one|any)|no|nor(?: (?:a|an|any))?|neither(?: (?:a|an))?|never (?:a|an|any)|never [a-z]+(?:ed|es|s) (?:a|an|any)|without(?: (?:a|an|any|his|her|their|its|the|so much as a))?|(?:isn|aren|wasn|weren|ain)['’]t (?:a|an|any|one)|(?:has|have|had)(?:n['’]t| not| never) been (?:a|an|any)|(?:does|do|did|has|have|had|can|could)(?:n['’]t|n['’]t| not|not) (?:have|own|got|see|hear|carry|need|want) (?:a|an|any)|(?:isn|aren|wasn|weren)['’]t (?:carrying|holding|wearing|driving|riding|hiding) (?:a|an|any)|(?:free|devoid|empty|clear) of)(?=\\s)"),
+    lists: /^,\s*(?:[a-z\-]+(?: [a-z\-]+)?,\s*){0,4}[a-z\-]+(?: [a-z\-]+)?,?\s+or\s+[a-z\-]+(?: [a-z\-]+)?(?=\s*[.,;!?\n]|$)/i,
+    like: r("\\b(?:like|unlike)(?=\\s)"),
+    asAs: r("\\bas (?!soon|far|long|well|many|much|few|little)[a-z\\-]+ as(?=\\s)"),
+    adjAs: r("\\b(?:quick|fast|swift|smooth|quiet|silent|big|large|huge|small|tiny|thin|skinny|fat|thick|heavy|light|white|black|red|pale|cold|cool|hot|warm|hard|soft|tough|strong|weak|stubborn|mad|blind|deaf|drunk|sick|proud|sly|cunning|busy|free|dead|dry|wet|clean|good|gentle|steady|sharp|straight|stiff|solid|tall|long|flat|old|happy|calm|still|loud|slippery|graceful|brave|mean|ugly|pretty|rare|sure|clear|bright|dark|deep|nervous|innocent|playful|slow|high|wide) as an?(?=\\s)"),
+    than: r("\\b(?:(?:more|less) [a-z]+|rather|[a-z]+er|worse|less|more) than(?=\\s)"),
+    kin: r("\\b(?:resembl(?:es?|ing)|reminiscent of|(?:reminds?|reminding) \\w+ of|(?:the|in the) (?:size|shape|colou?r|weight) of|instead of|rather than|anything but|posing as|pretend(?:s|ing)? to be)(?=\\s)"),
+    asIf: r("\\b(?:as (?:if|though)|like (?:he|she|they|it|we|you)['’]?(?:s|re|d|ve)?|wish(?:es|ed|ing)?(?: that)?|pretend(?:s|ing)? to|mim(?:es|ing)|if only|(?:explain|tell|recount|describ|recall|remember|say|ask|wonder|confess|admit)(?:s|es|ing)? (?:(?:him|her|them|[A-Z][A-Za-z]+) )?(?:how|why|whether|what happened))(?=\\s)"),
+    about: r("\\b(?:talk|chat|argu|jok|gossip|whisper|think|thought|dream|wonder|complain|brag|boast|lie|lying|reminisc|read|learn|sing|rant|ask|laugh|worr|forget|forgot|hear|heard|know|care|debat|bicker|squabbl|obsess|tell|told|warn|stor|tale|rumou?r|song|film|movie|documentar|book|article|poem|lecture|conversation|argument|question|theor|podcast|speech|report)[a-z]*\\s+(?:[A-Za-z'’]+\\s+){0,4}?about(?=\\s)"),
+    ofIt: r("\\b(?:dream(?:s|t|ed|ing)?|think(?:s|ing)?|thoughts?|thought|memor(?:y|ies)|visions?|talk(?:s|ing)?|speak(?:s|ing)?|tales?|rumou?rs?|stor(?:y|ies)|legends?|accus(?:es|ed|ing) \\w+) of(?=\\s)"),
+    ofAny: r("\\b(?:afraid|scared|terrified|frightened|fear|fond|smell(?:s|ing)?|stench|scent|whiff|stinks?|stinking|reeks?|reeking|tastes?|allergic|fans?|lovers?) (?:of|to)(?=\\s+(?!the\\b|his\\b|her\\b|their\\b|this\\b))"),
+    mind: r("\\b(?:imagin(?:es?|ing)|remember(?:s|ing)?|recall(?:s|ing)?|envision(?:s|ing)?|fantasi[sz](?:es|ing) (?:about|of)|pictures (?=an?\\b|the\\b)|wants (?=an?\\b|some\\b)|craves|crav(?:es|ing)|longs? for|(?:mentions?|mentioning|describ(?:es?|ing))|used to (?:own|have|be|ride|drive|race|keep|breed|play|run)|(?:promis|ow)(?:es|ed) (?:him|her|them|the \\w+|[A-Z][A-Za-z]+) (?=an?\\b)|(?:sketch|doodl)(?:es|ing) (?=an?\\b)|(?:draw|paint)s (?=an? (?!" + "gun|pistol|revolver|knife|sword|weapon|blade|crowd|breath|card|bath" + ")))(?=\\s|\\b)"),
+    pic: r("\\b(?:photos?|photographs?|polaroids?|snapshots?|pictures?|paintings?|drawings?|posters?|portraits?|images?|figurines?|statues?|statuettes?|cartoons?|sketch(?:es)?|prints?|ornaments?|tattoos?|models?|murals?|sculptures?|carvings?|engravings?|illustrations?|cut-?outs?|postcards?|wallpaper|tapestry) (?:of|(?:is|are) of|(?:is|are)(?=\\s+an?\\b)|shows?|showing|depicts?|depicting|features?|featuring)(?=\\s)"),
+    picMore: /^\s+(?:(?:on|in|with|holding|riding|beside|next to|atop|under|by)\s+(?:an?|two|three|some|fire)\b|(?:on|in) (?=fire|flames)|(and)\s+(?:an?\b|two\b|[a-z]+(?=\s*[.,;!?\n]|$)))/i,
+    printed: r("\\b(?:magazines?|calendars?|books?|t-?shirts?|tees?|shirts?|caps?|mugs?|jumpers?|hoodies?|cards?|posters?|box(?:es)?|labels?|postcards?|newspapers?|bags?|towels?|plates?|banners?|flags?|signs?|cakes?|jackets?|stamps?|lunch ?box(?:es)?|badges?|stickers?|pyjamas) (?:with|has|have|showing|featuring|covered in|decorated with)(?= )"),
+    toy: r("\\b(?:(?:toy|model|miniature|plastic|rubber|cardboard|lego|matchbox|remote[- ]control(?:led)?|paper|origami|inflatable|imaginary|invisible|pretend|make-believe|cartoon|animated|nerf|water|cap|squirt) (?:" + BGR_BEAST_ + "|" + BGR_RIDE_ + "|" + BGR_ARMS_ + ")|(?:stuffed|plush|cuddly|wooden|porcelain|ceramic|china|glass|chocolate|knitted|embroidered|painted|carved|bronze|stone|taxidermied|rocking|clay|balloon|missing|teddy|gummy) (?:" + BGR_BEAST_ + "))\\b"),
+    beastThing: r("\\b(?:" + BGR_BEAST_ + ")(?:['’]s|s['’])?(?:-(?:like|shaped|sized|eyed)|[- ](?:bowls?|baths?|beds?|baskets?|cages?|carriers?|collars?|leads?|leash(?:es)?|food|biscuits?|treats?|flaps?|doors?|litter|hairs?|fur|shit|poos?|droppings|dung|manure|masks?|costumes?|suits?|onesies?|posters?|statues?|figurines?|ornaments?|prints?|patterns?|motifs?|tags?|kennels?|trailers?|floats?|boxes|box|blankets?|rugs?|saddles?|stalls?|racing|whistles?|feeders?|seed|toys?|tracks?|people|person|lovers?|shelters?|traps?|poison|turds?|skins?|leather|hides?|skulls?|bones?|feathers?|nests?|eggs?|soup|pies?|burgers?|milk|cheese|yards?|sheds?|pens?|tanks?|hooks?|sauce|fingers|market|shop|and chips|bar|pads?|mats?|catcher|house|houses|park|bite|bites|scratch|scratches|sign|signs|sticker|stickers))\\b|\\bbird(?:cages?|baths?|houses?|seed)\\b|\\b(?:mounted|roast|roasted|fried|grilled|frozen|dead|skeletal) (?:" + BGR_BEAST_ + ")(?= heads?\\b)"),
+    written: r("\\b(?:reads?|reading|says|marked|labell?ed|stamped|spells?|spelling|titled|headlined|written|printed|scrawled|entitled|that say)\\b(?:\\s*:\\s*|\\s+(?=[A-Z][A-Z'’]+(?:\\s+[A-Z&0-9]|\\s*[.!?\\n]|$)))"),
+    title: /\b(?:SUPER|SUPERIMPOSE|TITLE|TITLE CARD|CHYRON|CAPTION|SUBTITLE)\s*[:–—-]\s*/g,
+    quoted: /["“]([^"“”\n]{1,120})["”]/g,
+    hears: r("\\b(?:hears?|hearing|heard|listens? to|(?:sounds?|noises?|rumble|roar|hum|echo(?:es)?|bark(?:ing)?|cr(?:y|ies)|crack|blast|clatter|whine|wail|drone|growl|screech|howl) of|sounds? like)(?=\\s)"),
+    farAfter: r("(?:\\b(?:an?|the|some|his|her|their)\\s+)?(?:[a-z\\-]+\\s+)?\\b(" + BGR_BEAST_ + "|bab(?:y|ies)|child|" + BGR_RIDE_ + "|gunshots?|guns?|gunfire|sirens?|alarms?)(?: horns?| alarms?| engines?)?\\s+" + BGR_ADV_ + "(" + BGR_CRY_ + ")\\s+(?:[a-z]+\\s+){0,2}?(?:" + BGR_FAR_ + ")(?![A-Za-z])"),
+    farBefore: r("\\b(?:" + BGR_FAR_ + "|elsewhere|unseen)(?: (?:in|beyond|down|behind|past|up|across|over) (?:the |a )?[a-z]+)?\\s*,?\\s+(?:(?:an?|the|some|his|her|their)\\s+)?(?:[a-z\\-]+\\s+)?(" + BGR_BEAST_ + "|bab(?:y|ies)|child|" + BGR_RIDE_ + "|gunshots?|guns?|gunfire|sirens?|alarms?)\\s+" + BGR_ADV_ + "(" + BGR_CRY_ + ")(?![A-Za-z])"),
+    distant: r("\\b(?:distant|far-off|faraway|muffled|off-?screen|unseen) (?:(gunshots?|gunfire|shots?|sirens?|explosions?|thunder|traffic|barking|birdsong|fireworks)|(?:[a-z]+ )?(" + BGR_BEAST_ + "|" + BGR_RIDE_ + "|bab(?:y|ies))['’]?s? (" + BGR_CRY_ + "|horns?|alarms?|engines?|traffic))(?![A-Za-z])"),
+    dawn: r("\\b(birds?|seagulls?|gulls?|magpies?|kookaburras?|cockatoos?|crows?|galahs?|owls?|frogs?|roosters?) (?:are )?(chirp(?:s|ing)?|tweet(?:s|ing)?|twitter(?:s|ing)?|sing(?:s|ing)?|warbl(?:e|es|ing)|call(?:s|ing)?|caw(?:s|ing)?|cry|cries|crying|hoot(?:s|ing)?|croak(?:s|ing)?|crow(?:s|ing)?|laugh(?:s|ing)?|cackl(?:e|es|ing)|squawk(?:s|ing)?)(?![A-Za-z])"),
+    gone: r("\\b(?:[Tt]he|[Hh]is|[Hh]er|[Tt]heir|[Ii]ts|my|our|[A-Z][A-Za-z]+['’]s)\\s+((?:[a-z\\-]+\\s+){0,2}?[a-z\\-]+)(?:['’]s|\\s+(?:is|are|was|were|has|have|had))\\s+(?:all\\s+|already\\s+|long\\s+|been\\s+|both\\s+)?(?:gone|missing|stolen|nowhere (?:in sight|to be (?:seen|found))|no longer (?:there|here)|not (?:there|here))\\b", "g"),
+    was: r("\\bwhere\\s+" + D + "\\s+((?:[a-z\\-]+\\s+){0,2}?[a-z\\-]+)\\s+(?:used to|once|had been|was|were|should)\\b"),
+    old: /\b(?:portraits?|photographs?|photos?|paintings?|pictures?|snapshots?|polaroids?|drawings?):/gi,
+    verb: /\b([A-Z][A-Za-z]*|he|she|they|who) (ducks|flies|crabs|crows|birds|bulls)(?=\s*[.,;!?\n]|$|\s+(?:as|behind|under|below|out|back|past|into|through|down|low|away|and|just|before|when)\b)/g,
+    verbless: /^\s+(?:one|longer|sooner|doubt|matter|wonder|ordinary|mere|normal|small|mean|fewer|less|more|other|only|bigger|smaller|older|good|to)\b/i,
+    count: /^\s+(?:an? (?:dozen|few|couple|hundred|thousand|handful)|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|one|\d+|half|enough|usual|ever|before)\b/i
+  };
+  return BGR_RX_;
+}
+// Lines are read again on every keystroke while tags are showing, so each one is only worked out once.
+let BGR_MEMO_ = {}, BGR_KEPT_ = 0;
+function bgReal_(text, people, heard) {
+  text = String(text == null ? "" : text);
+  if (!/[A-Za-z]/.test(text)) return text;
+  const k = (people ? "p" : "a") + text; let m = Object.prototype.hasOwnProperty.call(BGR_MEMO_, k) ? BGR_MEMO_[k] : null;
+  if (!m) {
+    if (BGR_KEPT_ > 6000) { BGR_MEMO_ = {}; BGR_KEPT_ = 0; }
+    const h = []; m = BGR_MEMO_[k] = { t: bgrRead_(text, people, h), h: h }; BGR_KEPT_++;
+  }
+  if (heard) m.h.forEach(function (w) { heard.push(w); });
+  return m.t;
+}
+function bgrRead_(text, people, heard) {
+  const R = bgrRx_(), hide = [];
+  const cut = function (a, b) { if (b > a) hide.push([a, b]); };
+  const each = function (re, src, fn) { re.lastIndex = 0; let m; while ((m = re.exec(src)) !== null) { if (!m[0].length) { re.lastIndex++; continue; } fn(m, m.index + m[0].length); } };
+  const paint = function (src) {
+    if (!hide.length) return src;
+    const out = src.split("");
+    hide.forEach(function (h) { for (let i = h[0]; i < h[1]; i++) if (/\S/.test(out[i])) out[i] = "·"; else if (out[i] !== "\n") out[i] = "·"; });
+    hide.length = 0;
+    return out.join("");
+  };
+  let t = text;
+  // 1. Words written on something, then sayings: gone before anything else is read
+  each(R.quoted, t, function (m) { cut(m.index + 1, m.index + 1 + m[1].length); });
+  t = paint(t);
+  each(R.written, t, function (m, e) {
+    const colon = /:\s*$/.test(m[0]), rest = t.slice(e), stop = colon ? rest.search(/[.!?\n]/) : (/^[A-Z0-9'’&,\- ]+(?![a-z])/.exec(rest) || [""])[0].length;
+    cut(e, stop < 0 ? t.length : e + stop);
+  });
+  each(R.title, t, function (m, e) { const s = t.slice(e).search(/[.!?\n]/); cut(e, s < 0 ? t.length : e + s); });
+  t = paint(t);
+  if (!people) { each(/\brain(?:s|ing|ed)? (cats and dogs)\b/gi, t, function (m, e) { cut(e - m[1].length, e); }); each(R.sayings, t, function (m, e) { cut(m.index, e); }); t = paint(t); }
+  // 2. Heard, not seen
+  if (!people) {
+    const note = function (a, b) {
+      if (!heard) return;
+      a = String(a || "").toLowerCase(); b = String(b || "").toLowerCase().replace(/ out$/, "");
+      a = a.replace(/(pupp|pon|bab|wallab)ies$/, "$1y").replace(/([^s])s$/, "$1");
+      b = b.replace(/^goe?s? off$/, "going off").replace(/ies$/, "y").replace(/([a-z]{3,})ing$/, function (x, y) { return /^(sing|ring)$/.test(x) ? x : y.replace(/([pv])\1$/, "$1"); }).replace(/([sc]h)es$/, "$1").replace(/([^s])s$/, "$1");
+      const s = (a + (b && b !== "sound" ? " " + b : "")).trim();
+      if (s) heard.push(s.charAt(0).toUpperCase() + s.slice(1));
+    };
+    each(R.farAfter, t, function (m, e) { cut(m.index, e); note(m[1], m[2]); });
+    t = paint(t);
+    each(R.farBefore, t, function (m, e) { cut(m.index, e); note(m[1], m[2]); });
+    t = paint(t);
+    each(R.distant, t, function (m, e) { cut(m.index, e); if (m[1]) note(m[1], ""); else note(m[2], m[3]); });
+    t = paint(t);
+    each(R.dawn, t, function (m, e) {
+      if (/\b(?:no|not|never|without)\s+(?:[a-z]+\s+){0,3}$/i.test(t.slice(Math.max(0, m.index - 30), m.index))) return;   // silence: nothing to record either
+      if (/\b(?:his|her|their|the|a|an|two|three)\s+(?:[a-z]+\s+)?$/i.test(t.slice(Math.max(0, m.index - 24), m.index)) && !/^(?:birds|seagulls|gulls)/i.test(m[1])) return;   // "his cockatoo squawks" is there
+      cut(m.index, e); note(m[1], m[2]);
+    });
+    if (/\bbirdsong\b/i.test(t)) note("birdsong", "");
+    each(R.hears, t, function (m, e) { cut(e, bgrThing_(t, e, { be: true })); });
+    t = paint(t);
+  }
+  // 3. Not there
+  each(R.none, t, function (m, e) {
+    const w = m[0].toLowerCase(), rest = t.slice(e);
+    if (w === "no" && (R.verbless.test(rest) || /^\s+[a-z]+ing\s+(?:the|this|that|his|her|their|him|them|it)\b/i.test(rest))) return;   // "no stopping the truck"
+    if (/ (?:one|any)$/.test(w) && /^\s+of\s+(?:the|his|her|their|these|those|them)\b/i.test(rest)) return;                       // "not one of the soldiers"
+    if (w === "without" && /^\s+(?!clothing|anything|lighting)[a-z]+ing\b/i.test(rest)) return;   // "without taking the phone": it's there
+    if (/^(?:nor|neither)$/.test(w) && /^\s+(?:do|does|did|is|are|of|one|the|he|she|they)\b/i.test(rest)) return;
+    let b = bgrThing_(t, e, { be: true, sign: true });
+    for (let n = 0; n < 3; n++) { const o = /^\s+or\s+(?:an?\s+|any\s+)?(?=[a-z])/i.exec(t.slice(b)); if (!o) break; b = bgrThing_(t, b + o[0].length, { be: true }); }
+    const l = b > e && R.lists.exec(t.slice(b)); if (l) b += l[0].length;
+    cut(e, b);
+  });
+  each(R.gone, t, function (m) { const a = m.index + m[0].indexOf(m[1], 1); cut(a, a + m[1].length); });
+  each(R.was, t, function (m) { const a = m.index + m[0].indexOf(m[1], 5); cut(a, a + m[1].length); });
+  each(R.old, t, function (m, e) { const s = t.slice(e).search(/[.!?\n]/); cut(e, s < 0 ? t.length : e + s); });
+  if (!people) each(R.verb, t, function (m) { if (!/^(?:The|Two|Three|Four|Five|Six|Some|Several|His|Her|Their|Its|Wild|White|Black|Brown|Baby|Dead|More|Many|A|An|All|Both|Those|These)$/.test(m[1])) cut(m.index + m[0].length - m[2].length, m.index + m[0].length); });
+  t = paint(t);
+  // 4. Only compared, imagined or talked about
+  const clause = function (e, all) {   // hypothetical: everything up to the next pause, except things pointed at ("as if the gun might go off")
+    const s = t.slice(e).search(/[.,;:!?\n—–]/), end = s < 0 ? t.length : e + s, keep = /\b(?:the|his|her|their|this|its)\s+(?:[a-z\-]+\s+)?[a-z\-]+|\b[A-Z]{2,}[A-Z'’\-]*/g, part = t.slice(e, end);
+    let at = 0, k;
+    while (!all && (k = keep.exec(part)) !== null) { cut(e + at, e + k.index); at = k.index + k[0].length; }
+    cut(e + at, end);
+  };
+  each(R.asIf, t, function (m, e) { clause(e, /(?:how|why|whether|what happened)$/i.test(m[0])); });   // "explains how the boat sank": all of it is only told
+  t = paint(t);
+  each(R.like, t, function (m, e) {
+    const before = t.slice(Math.max(0, m.index - 30), m.index);
+    if (/\b(?:what|something|that)\s+(?:looks?|appears?|seems?)\s*$/i.test(before)) return;                                   // "what looks like a gun"
+    if (/\b(?:i|you|we|they|would|['’]d|to|don['’]t|doesn['’]t|didn['’]t|do|does|did|really|who|might|just|people)\s+$/i.test(before) && !/\b(?:just)\s+$/i.test(before)) return;   // liking something
+    cut(e, bgrThing_(t, e));
+  });
+  each(R.asAs, t, function (m, e) { cut(e, bgrThing_(t, e)); });
+  each(R.adjAs, t, function (m, e) {
+    const b = bgrThing_(t, e), w = t.slice(e, b).trim().split(/\s+/);
+    if (w.length > 3 || (w.length > 1 && /(?:s|ed|ing)$/i.test(w[w.length - 1]))) return;   // "all is quiet as a car passes"
+    cut(e, b);
+  });
+  each(R.than, t, function (m, e) { if (!R.count.test(t.slice(e)) && !/^\s+(?:the|his|her|their|this)\b/i.test(t.slice(e))) cut(e, bgrThing_(t, e)); });
+  each(R.kin, t, function (m, e) { cut(e, bgrThing_(t, e)); });
+  each(R.about, t, function (m, e) {
+    let b = bgrThing_(t, e); const a = /^\s+and\s+[a-z\-]+(?=\s*[.,;!?\n]|$)/i.exec(t.slice(b));
+    cut(e, a ? b + a[0].length : b);
+  });
+  each(R.ofIt, t, function (m, e) { cut(e, bgrThing_(t, e)); });
+  each(R.ofAny, t, function (m, e) { cut(e, bgrThing_(t, e)); });
+  each(R.mind, t, function (m, e) {
+    let b = bgrThing_(t, e);
+    for (let n = 0; n < 4; n++) { const l = /^,\s*(?=an?\s+(?:[a-z\-]+\s+){0,2}[a-z\-]+\s*[,.])/i.exec(t.slice(b)); if (!l) break; b = bgrThing_(t, b + l[0].length); }
+    cut(e, b);
+  });
+  // 5. Pictures, toys and things named after animals
+  each(R.pic, t, function (m, e) {
+    let b = bgrThing_(t, e); const own = /^\s+(?:his|her|their|the|my)\b/i.test(t.slice(e));
+    for (let n = 0; n < 2; n++) { const x = R.picMore.exec(t.slice(b)); if (!x || (own && x[1])) break; b = Math.max(b + x[0].length, bgrThing_(t, b + x[0].length)); }
+    cut(e, b);
+  });
+  each(R.printed, t, function (m, e) { const b = bgrThing_(t, e); if (/^\s+(?:on|across|over)\s+(?:it|them|the|its)\b/i.test(t.slice(b)) || !/ (?:with|has|have)$/i.test(m[0])) cut(e, b); });
+  if (!people) {
+    each(R.toy, t, function (m, e) { const w = /^\S+\s+(?:control(?:led)?\s+)?/.exec(m[0])[0].length; cut(m.index + w, e); });
+    each(R.beastThing, t, function (m, e) { const w = /^[A-Za-z]+/.exec(m[0])[0]; if (/^(?:mounted|roast|roasted|fried|grilled|frozen|dead|skeletal)$/i.test(w)) cut(m.index, e); else cut(m.index, /^bird./i.test(w) && !/^birds$/i.test(w) ? e : m.index + w.length); });
+  }
+  return paint(t);
+}
 
 // Things in the script that usually cost money. Searched in scene headings + action (not dialogue).
 // re  = words that count.  not = phrases that DON'T count, even though they contain a word from re
@@ -148,13 +361,13 @@ const BG_FLAGS_ = [
   { id: "night", label: "Night scenes", use: "Extra lighting" },
   { id: "vehicles", label: "Picture vehicles", use: "Picture vehicles",
     re: "\\b(car(?![ -]?(park|wash|yard|dealership|keys?))|cars|truck|trucks|van|vans|bus|taxi|cab|ute|utes|motorbike|motorcycle|scooter|limo|limousine|sedan|suv|4wd|tractor|caravan|campervan|police car|patrol car|ambulance|fire truck|fire engine|boat|yacht|ferry|tram|helicopter|hearse|(the|a|an|his|her|their|on|next|last|passing|moving|express|freight) train|train (carriage|tracks?|doors?))\\b",
-    not: "\\b((bus|tram|taxi|cab) (stop|station|shelter|ticket|timetable|rank|fare)|(to|at|from|towards?) the (bus|tram) (stop|station|shelter)|monster truck|toy (car|truck|train|boat)|(van|cab) (gogh|der|de)\\b)" },
+    not: "\\b((bus|tram|taxi|cab) (stop(?!s)|station|shelter|ticket|timetable|rank|fare)|(to|at|from|towards?) the (bus|tram) (stop|station|shelter)|monster truck|toy (car|truck|train|boat)|(van|cab) (gogh|der|de)\\b)" },
   { id: "driving", label: "Driving scenes", use: "Tow / safety vehicle",
     re: "\\b(drives|driving|drive off|drives off|drives away|speeds off|speeds away|pulls up (outside|at|in front|beside|alongside|next to|to the)|pulls over|behind the wheel|swerves|accelerates)\\b",
     not: "\\b(drives (him|her|them|me|us|you) (crazy|mad|nuts|insane|up the wall)|drives (the|a|his|her) (point|nail|stake|wedge|message)|driving (rain|force|range|me|him|her|them|us) ?(crazy|mad|nuts)?|(heart|pulse|breathing|breath) accelerates|pulls over (his|her|their|a|the) (head|shirt|jumper|hoodie|jacket|dress|top|sweater|blanket|hood))\\b" },
   { id: "stunts", label: "Stunts & action", use: "Stunt coordinator & safety gear",
     re: "\\b(fight|fights|fighting|punch|punches|punched|kick|kicks|kicked|brawl|brawls|tackle|tackles|tackled|falls (down|over|from|off|to the|backwards)|fell (down|from|off)|thrown|throws (him|her|them)|crash|crashes|crashed|collides|collision|chase|chases|chased|chasing|jumps (off|from|out|through)|stabs|stabbed|strangles|slams (him|her|them|into)|hit by|gunfight|shootout|shoot-out|explosion|dragged|wrestles|grapples|headbutts|tumbles|smashes through)\\b",
-    not: "\\b(fights? (back|off|against)? ?(tears|sleep|a smile|a laugh|the urge|a yawn|the feeling)|fight or flight|(pillow|food|water|snowball|thumb) fights?|punch ?line|punchline|fruit punch|punch(es|ed)? (in|out) (the )?(code|numbers?|clock|card)|kicks? (off )?(his|her|their) (shoes|boots|heels|thongs)|kicks? back|kick(s|ed)? off|kick(s|ed)? (in|out) (of )?(the|a) (bar|pub|club|house|party|class|team)|kicked out|crash(es|ed)? (on|at|out|into bed)|crash(es|ed)? the party|crash (course|pad|diet)|party crash(ers?)?|(the )?(market|computer|website|server|app|system) crash(es|ed)?|chases? (it )?down|chases? (the|a|his|her) (thought|dream|feeling|high|clock)|throws (him|her|them) (a|an) (look|glance|smile|wink|grin|nod|towel|bone|curveball)|thrown (off|by) (the|this|that|her|his|it|a)|thrown out|jumps out of (bed|(his|her|their) skin)|hit by (a )?(wave of|realisation|realization|thought|memory|the smell|the heat)|dragged (on|out)|time dragged)\\b" },
+    not: "\\b(fights? (back|off|against)? ?(tears|sleep|a smile|a laugh|the urge|a yawn|the feeling)|fight or flight|(pillow|food|water|snowball|thumb) fights?|punch ?line|punchline|fruit punch|punch(es|ed)? (in|out) (the )?(code|numbers?|clock|card)|kicks? (off )?(his|her|their) (shoes|boots|heels|thongs)|kicks? back|kick(s|ed)? off|kick(s|ed)? (in|out) (of )?(the|a) (bar|pub|club|house|party|class|team)|kicked out|crash(es|ed)? (on|at|out|into bed)|crash(es|ed)? the party|crash (course|pad|diet)|party crash(ers?)?|(the )?(market|computer|website|server|app|system) crash(es|ed)?|chases? (it )?down|chases? (the|a|his|her) (thought|dream|feeling|high|clock)|throws (him|her|them) (a|an) (look|glance|smile|wink|grin|nod|towel|bone|curveball)|thrown (off|by) (the|this|that|her|his|it|a)|thrown out|jumps out of (bed|(his|her|their) skin)|punch(es|ed)? the (air|sky|buttons?|horn|steering wheel|accelerator)|kick(s|ed)? (him|her|them)sel(f|ves)|kick(s|ed)? (at |up )?(the |a |an |his |her |their |some )?([a-z]+ ){0,2}(ball|football|footy|dirt|dust|sand|gravel|leaves|stones?|rocks?|pebbles?|cans?|tyres?|tires?|water|snow|legs|heels|sheets|covers|blankets?|ducks?|toys?|shoes?|bins?|boxes|box)|fights? (for (breath|air)|to (stay|keep)|over (the (bill|remote|dishes)|money|nothing))|(wrestles|grapples) with (the|a|an|his|her|their|its) (?!([a-z]+ )?(man|woman|guard|cop|officer|boy|girl|guy|thief|intruder|attacker|soldier|dog|figure|stranger|driver)s?\\b)|tumbles (into|onto) (the |a |an |his |her |their |some )?([a-z]+ ){0,2}(bed|bunk|couch|sofa|lounge|armchair|chair|seat|pillows?|mattress|cushions?|hay|arms)|tumbles (dry|out of bed)|falls (to|from) (pieces|grace|favou?r)|crash(es|ed)? (onto|into) (the |a |an |his |her |their |some )?([a-z]+ ){0,2}(bed|bunk|couch|sofa|lounge|armchair|chair|seat|pillows?|mattress|cushions?|hay|arms)|hit by (a )?(wave of|realisation|realization|thought|memory|the smell|the heat)|dragged (on|out)|time dragged)\\b" },
   { id: "weapons", label: "Weapons", use: "Weapons safety & prop weapons",
     re: "\\b(gun|guns|pistol|revolver|rifle|rifles|shotgun|handgun|firearm|firearms|knife|knives|blade|machete|sword|swords|axe|crossbow|taser|gunshot|gunshots|gunfire|holster|ammo|ammunition|bullet|bullets|grenade)\\b",
     not: "\\b((glue|nail|staple|water|nerf|toy|hair|finger|heat|spray|starting|radar|speed|squirt|paint|caulking|tattoo) guns?|guns? (it|the engine)|(shoulder|rotor|razor|fan|grass|propeller|oar) blades?|blades? of grass|roller ?blades?|(butter|bread|steak|palette|putty|craft|stanley|utility) knife|knife and fork|knives and forks|(knife|knives) (and|&) (fork|forks|spoons?)|(chops|slices|dices|cuts|spreads|butters|carves|peels) [a-z ]{0,25}(with a|the) knife|bullet (points?|journal|train|list)|bite the bullet|dodged? a bullet|axe body|(talks?|talking|jokes?|joking|asks?|asking|thinks?|thinking|wonders?|wondering|dreams?|dreamed|remembers?|recalls?|reads?|hears?|heard) about (a |the |his |her |their |that |this |buying |getting |owning )?(gun|guns|pistol|rifle|knife|weapon)s?|(mentions?|mentioned) (a |the |his |her |their )?(gun|guns|pistol|rifle|knife|weapon)s?|(story|rumou?rs?|joke) about (a |the )?(gun|guns|pistol|rifle))\\b" },
@@ -305,7 +518,7 @@ function budgetAnalyze_(doc, opts) {
     if (!dn || dn === "C") dn = lastT; else lastT = dn;
     if (!pseudo) realN++;
     cur = { n: scenes.length + 1, sno: pseudo ? "–" : (LBL[String(id || "")] || LBL["#" + (realN - 1)] || String(realN)), id: String(id || ""), heading: pseudo ? "" : bgClean_(heading).toUpperCase(), ie: h.ie, set: h.set, loc: h.primary,
-      time: h.time, dn: dn, rows: 0, cast: [], castSeen: {}, action: "", eighths: 0 };
+      time: h.time, dn: dn, rows: 0, cast: [], castSeen: {}, action: "", acts: [], eighths: 0 };
     scenes.push(cur);
     speaker = null;
   };
@@ -425,7 +638,7 @@ function budgetAnalyze_(doc, opts) {
       speaker = null;
     } else {
       speaker = null;
-      if (text) { cur.action += " " + text; scanIntros(text); }
+      if (text) { cur.action += " " + text; cur.acts.push(text); scanIntros(text); }
     }
   });
 
@@ -435,7 +648,7 @@ function budgetAnalyze_(doc, opts) {
   const mentionTests = {};
   Object.keys(chars).forEach(function (name) { mentionTests[name] = bgMentionTest_(name); });
   scenes.forEach(function (s) {
-    const txt = String(s.action || "");
+    const txt = s.acts.map(function (a) { return bgReal_(a, true); }).join(" ");   // "a photo of Jimmy", "no sign of Jimmy": not on set
     if (!txt) return;
     Object.keys(chars).forEach(function (name) {
       if (s.castSeen[name] || !mentionTests[name](txt)) return;
@@ -501,10 +714,10 @@ function budgetAnalyze_(doc, opts) {
   };
   scenes.forEach(function (s) {
     s.flags = [];
-    const hay = (s.heading + " . " + s.action);
-    if (BG_CROWD_.test(s.action)) s.bg = "Crowd";
+    const real = s.acts.map(function (a) { return bgReal_(a); }).join(" "), hay = (s.heading + " . " + real);   // only what is really on screen
+    if (BG_CROWD_.test(real)) s.bg = "Crowd";
     else if (s.groupCue) s.bg = "Small group";
-    else if (BG_SMALL_.test(s.action) || (BG_PUBLIC_LOC_.test(s.set) && !BG_EMPTY_.test(s.action))) s.bg = "Small group";
+    else if (BG_SMALL_.test(real) || (BG_PUBLIC_LOC_.test(s.set) && !BG_EMPTY_.test(s.action))) s.bg = "Small group";
     else s.bg = "None";
     if (s.dn === "N") addFlag("night", s, "night");
     const vehicleLoc = BG_VEHICLE_LOC_.test(s.loc);
@@ -533,7 +746,9 @@ function budgetAnalyze_(doc, opts) {
         // Something nobody does: "about to punch the door", "as if to jump"
         const didnt = NOT_YET_.test(hay.slice(Math.max(0, a - 28), a));
         // Physical action needs a person doing it: "It tumbles a little" is the camcorder, not a stunt
-        const noOne = PHYSICAL_FLAG_[f.def.id] && !hasPerson_(sentenceAround_(hay, a, b), castWords);
+        // For water, the sentence before counts too: "She dives in. Underwater, silence."
+        const sen = sentenceAround_(hay, a, b), at = hay.lastIndexOf(sen, a);
+        const noOne = PHYSICAL_FLAG_[f.def.id] && !hasPerson_(sen, castWords) && !(f.def.id === "water" && at > 1 && hasPerson_(sentenceAround_(hay, at - 2, at - 2), castWords));
         if (!inSkip && !isName && !didnt && !noOne) { addFlag(f.def.id, s, m[0]); hits++; }
       }
     });
@@ -690,7 +905,7 @@ function budgetAnalyze_(doc, opts) {
   };
 }
 
-const api = { analyze: budgetAnalyze_, cols: BG_COLS_, mentions: bgMentionTest_, sceneLabels: bgSceneLabels_, sceneList: bgSceneList_ };
+const api = { analyze: budgetAnalyze_, cols: BG_COLS_, mentions: bgMentionTest_, real: bgReal_, sceneLabels: bgSceneLabels_, sceneList: bgSceneList_ };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 else root.CampBreakdown = api;
 })(typeof window !== "undefined" ? window : this);
