@@ -14,6 +14,11 @@ const ANSWERS = { load: { ok: true, doc: { title: { title: "RIVERBEND" }, lines:
   treatmentload: { ok: true, exists: true, doc: { pages: [1] } }, shotlistdata: { ok: true, scenes: [{ n: 1 }], shots: [{ key: "k" }] }, boarddata: { ok: true, cast: [{ name: "MAGGIE" }], locations: [] } };
 const source = (over) => Object.assign({ project: async () => PROJECT, load: async (a) => ANSWERS[a], access: async () => {}, room: async (r) => (r === "secretroom" ? BOARD : null) }, over);
 
+test("scenes removed on the storyboard are in the file, with their shots", async () => {
+  const removed = [{ key: "s2", set: "UTE", shots: [{ key: "shot:s2:1", desc: "The dash" }] }];
+  const b = await B.collect("p1", source({ load: async (a) => (a === "shotlistdata" ? Object.assign({ removed }, ANSWERS[a]) : ANSWERS[a]) }));
+  assert.deepStrictEqual(b.scripts[0].shotlist.removed, removed);
+});
 test("holds every part of the project", async () => {
   const b = await B.collect("p1", source());
   assert.deepStrictEqual([b.project.production, b.project.breakdown, b.project.layouts, b.project.calendar, b.project.prodDocs], [PROJECT.production, PROJECT.breakdown, PROJECT.layouts, PROJECT.calendar, PROJECT.prodDocs]);

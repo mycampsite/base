@@ -259,9 +259,18 @@
   .refAdd{ width:100%; background:none; border-style:dashed; color:var(--muted); font-size:12px; text-align:left; }
   .refAdd:hover{ color:#f2f0ec; }
   #b3dWrap .lockNote{ margin:0 0 6px; color:#e0a0a0; }
+  .scene-item.sceneBefore{ box-shadow:inset 0 3px 0 var(--accent); } .scene-item.sceneAfter{ box-shadow:inset 0 -3px 0 var(--accent); }
+  .scene-item.dragging{ opacity:.45; }
+  .sceneMore{ width:30px; height:26px; border-radius:6px; border:1px solid var(--border); background:none; color:var(--muted); display:inline-flex; align-items:center; justify-content:center; padding:0; align-self:center; }
+  .sceneMore:hover, .sceneMore[aria-expanded="true"]{ color:#f2f0ec; border-color:#5a5a54; }
+  #sceneMenu{ position:fixed; z-index:160; min-width:200px; padding:6px; background:#1d1e22; border:1px solid rgba(255,255,255,.16); border-radius:12px; box-shadow:0 10px 35px rgba(0,0,0,.35); }
+  #sceneMenu button{ display:block; width:100%; padding:9px 10px; border:0; border-radius:8px; background:none; color:#e8e6e0; font-size:13px; text-align:left; }
+  #sceneMenu button:hover, #sceneMenu button:focus-visible{ background:rgba(255,255,255,.08); }
+  #sceneMenu button.danger{ color:#ff9d8f; }
   .scene-item.dropIn{ outline:2px solid var(--accent); outline-offset:-2px; }
-  #binBtn{ margin-top:8px; width:100%; padding:7px 10px; border:0; border-radius:8px; background:none; color:var(--muted); font-size:12px; text-align:left; }
-  #binBtn:hover{ color:#f2f0ec; background:#232320; }
+  #binBtn, #goneBtn{ margin-top:8px; width:100%; padding:7px 10px; border:0; border-radius:8px; background:none; color:var(--muted); font-size:12px; text-align:left; }
+  #goneBtn + #binBtn{ margin-top:0; }
+  #binBtn:hover, #goneBtn:hover{ color:#f2f0ec; background:#232320; }
   .binList{ display:flex; flex-direction:column; gap:8px; max-height:52vh; overflow:auto; }
   .binRow{ display:flex; align-items:center; gap:10px; padding:8px; border:1px solid var(--border); border-radius:10px; }
   .binRow canvas{ width:96px; border-radius:4px; background:var(--paper); flex:none; }
@@ -379,7 +388,7 @@
     body.overviewView .scene-item{ flex:0 0 auto; border:1px solid var(--border); padding:6px 10px; }
     body.overviewView .scene-item.active{ padding-left:10px; border-left:1px solid var(--accent); }
     body.overviewView .scene-item .sub{ display:none; }
-    body.overviewView #binBtn{ margin-top:0; width:auto; flex:0 0 auto; white-space:nowrap; }
+    body.overviewView #binBtn, body.overviewView #goneBtn{ margin-top:0; width:auto; flex:0 0 auto; white-space:nowrap; }
     body.overviewView #newSceneBtn{ margin-top:0; width:auto; flex:0 0 auto; white-space:nowrap; padding:7px 10px; }
     #main{ flex:1 0 auto; overflow:visible; }
     #gridScroll{ overflow:visible; padding:16px 12px; }
@@ -426,6 +435,9 @@
     .card .cap .top .miniBtn{ width:32px; height:32px; }
     .card .cap .top{ flex-wrap:wrap; } .card .cap .top .shotLabel{ flex:1 1 60%; } .card .cap .top .cardActions{ flex:1 0 100%; justify-content:flex-end; }   /* the name gets its own line: beside the buttons it was cut to "Sho…" */
     .scene-item{ padding:11px 10px; }
+    .sceneMore{ width:44px; height:40px; }
+    .sceneHead .headMain{ flex:1 1 0; }
+    #sceneMenu button{ padding:13px 12px; font-size:15px; }
     .scene-item:active, .tool-btn:active, .pill:active{ background:#33332e; }
     #rightRail select, #rightRail input[type=text], #rightRail textarea{ font-size:16px; height:42px; }
     #rightRail textarea{ height:auto; }
@@ -1386,6 +1398,7 @@ window.SB3D={
   const S = {
     fileId:"", title:"Storyboard", roomKey:"", boardRef:null,
     scenes:[], shots:[], shotsByScene:{}, curScene:null,
+    removed:[], moved:0, sceneEdits:false,   // scenes taken off the board (each with its shots), how many were moved, and whether the Google script can change scenes
     order:{},   // sceneKey (fbKey'd) -> [shotKey,...] display order, a Storyboard-only convenience
     ratio: 2.39, panelsCache:{}, // shotKey -> { layers:{}, strokes:{id:stroke}, ref:{imageId} }
     view:"overview", curShotKey:"", tool:"pencil", color:"#2a2a28", weight:3, activeLayer:"line",
@@ -1805,7 +1818,7 @@ window.SB3D={
     const sh = S.shots.find((x) => x.key === shotKey), L = window.SB_SCRIPT || [];
     const sc = sh && S.scenes.find((x) => String(x.n) === String(sh.scene));
     if(!sc) return null;
-    const set = String(sc.set || "").toUpperCase().trim();
+    const set = String((sc.was || sc).set || "").toUpperCase().trim();   // renamed here: the script still has its own heading
     let hit = L[Number(sc.n) - 1];
     if(set && !(hit && hit.heading.toUpperCase().includes(set))) hit = L.find((x) => x.heading.toUpperCase().includes(set)) || hit;
     const heading = hit ? hit.heading : [sc.ie, sc.set].filter(Boolean).join(". ");
@@ -1829,7 +1842,7 @@ window.SB3D={
   }
   function sbCachePut(v){
     if(!S.fileId || !v || !v.sl || !Array.isArray(v.sl.shots)) return;
-    try{ localStorage.setItem(SB_CACHE + S.fileId, JSON.stringify({ title: v.title, room: v.room, prev: v.prev || [], sl: { ok: true, scenes: v.sl.scenes || [], shots: v.sl.shots || [] }, at: Date.now() })); }catch(_e){}
+    try{ localStorage.setItem(SB_CACHE + S.fileId, JSON.stringify({ title: v.title, room: v.room, prev: v.prev || [], sl: { ok: true, scenes: v.sl.scenes || [], shots: v.sl.shots || [], removed: v.sl.removed || [], moved: v.sl.moved || 0, sceneEdits: v.sl.sceneEdits || 0 }, at: Date.now() })); }catch(_e){}
   }
   // Until Drive confirms the shot list, the board is look-only: shots are numbered by position, so acting on
   // an out-of-date list could edit or draw on the wrong shot. Scrolling still works; taps, drags, drawing and keys wait.
@@ -2086,7 +2099,7 @@ window.SB3D={
           <span class="num">${escapeHtml(sceneTitle(sc))}</span>
           <span class="sub">${sc.set ? `<span class="loc">${escapeHtml(sc.set)}</span> · ` : ""}${shotCount} shot${shotCount === 1 ? "" : "s"}${sc.isExtra ? " · Added here" : ""}</span>
         </span>
-        ${sc.isExtra ? `<button class="sceneDel" type="button" title="Remove this scene" aria-label="Remove this scene">${xIcon()}</button>` : ""}`;
+        ${S.sceneEdits || sc.isExtra ? `<button class="sceneDel" type="button" title="Remove this scene" aria-label="Remove this scene">${xIcon()}</button>` : ""}`;
       item.querySelector(".txt").onclick = () => {
         S.curScene = sc.n;
         if(S.view === "focus") goToOverview(sc.n); else { scrollToScene(sc.n); syncRailActive(); }
@@ -2095,6 +2108,7 @@ window.SB3D={
       item.addEventListener("dragover", (e) => { if(__dragShot && __dragShot.sceneN !== sc.n){ e.preventDefault(); item.classList.add("dropIn"); } });
       item.addEventListener("dragleave", () => item.classList.remove("dropIn"));
       item.addEventListener("drop", (e) => { item.classList.remove("dropIn"); if(__dragShot && __dragShot.sceneN !== sc.n){ e.preventDefault(); dropShot(sc.n, null, "end"); } });
+      if(S.sceneEdits) wireSceneDrag(item, sc);
       const del = item.querySelector(".sceneDel");
       if(del) del.onclick = (e) => { e.stopPropagation(); removeScene(sc); };
       list.appendChild(item);
@@ -2174,7 +2188,8 @@ window.SB3D={
   const later = (ms) => new Promise((go) => setTimeout(go, ms));
   function inTime(p, ms, msg){ let t = 0; return Promise.race([p, new Promise((_ok, no) => { t = setTimeout(() => no(new Error(msg)), ms); })]).finally(() => clearTimeout(t)); }
   const sceneN = (n) => S.scenes.find((x) => x.n === n);
-  const inScene = (sl, sk) => sl.shots.filter((x) => KEYS.sceneKey(x.key) === sk);
+  const goneShots = (sl) => [].concat(...(sl.removed || []).map((sc) => sc.shots || []));   // shots of scenes taken off the board: still in the Sheet, hidden
+  const inScene = (sl, sk) => sl.shots.concat(goneShots(sl)).filter((x) => KEYS.sceneKey(x.key) === sk);
   const goodList = (sl) => !!sl && sl.ok !== false && Array.isArray(sl.shots) && Array.isArray(sl.scenes);
 
   // One person changes the board's shots at a time, whichever device they're on: two at once would count the same rows
@@ -2529,6 +2544,7 @@ window.SB3D={
     return Object.keys(S.panelsCache).filter((k) => /^bin_/.test(k)).map((k) => ({ k, m: metaOf(S.panelsCache[k]) })).filter((x) => x.m && (x.m.st === "done" || Date.now() + LIVE.offset - x.m.at > 120000)).sort((a, b) => b.m.at - a.m.at);
   }
   function syncBinBtn(){
+    syncGoneBtn();
     const rail = document.getElementById("leftRail"), n = binList().length; let b = document.getElementById("binBtn");
     if(!rail || !n || S.view === "focus"){ if(b) b.remove(); return; }
     if(!b){ b = document.createElement("button"); b.type = "button"; b.id = "binBtn"; b.onclick = openBin; rail.appendChild(b); }
@@ -2583,7 +2599,158 @@ window.SB3D={
     try{ await writeBoard(up); notify(n + " shot" + (n === 1 ? "" : "s") + " left the Shot List with a cut scene. A copy is under Deleted shots.", false, 9000); syncBinBtn(); }catch(_e){}
   }
 
+  /* ---------------- Rename, move, remove any scene ----------------
+     The script is never changed. The Google script keeps these changes beside it and lays them over the Shot List at every Sync
+     (sb_editscene in Code.gs), so scenes written later still arrive. No shot changes its key: drawings stay where they are. */
+  const DN_CODE = { "Day":"D", "Night":"N", "Dusk/dawn":"M" };
+  const scriptName = (sc) => [sc.was.ie, sc.was.set, sc.was.dn].filter(Boolean).join(" · ");
+  const keyOfScene = (sc) => sc.key || sceneKeyOf(sc.n);
+  const sceneByKey = (sl, k) => sl.scenes.find((x) => String(x.id || "n" + x.n) === k);
+  async function changeScene(msg, body, shows, first){
+    return structural(msg, async () => {
+      if(first) first();
+      const res = await listAfter("sb_editscene", body, shows, "Couldn't change that scene.");
+      if(!res) throw new Error("The change hasn't shown up in the Shot List yet. Reload the board in a minute.");
+      applyShotlistData(res);
+    });
+  }
+  function closeSceneMenu(){
+    const m = document.getElementById("sceneMenu"); if(!m) return;
+    m.remove(); document.removeEventListener("pointerdown", sceneMenuOutside, true); document.removeEventListener("scroll", closeSceneMenu, true);
+    document.querySelectorAll('.sceneMore[aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
+  }
+  function sceneMenuOutside(e){ if(!e.target.closest("#sceneMenu") && !e.target.closest(".sceneMore")) closeSceneMenu(); }
+  function openSceneMenu(sc, btn){
+    const again = btn.getAttribute("aria-expanded") === "true"; closeSceneMenu(); if(again) return;
+    const m = document.createElement("div"); m.id = "sceneMenu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", sceneTitle(sc));
+    const add = (label, go, cls) => { const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.textContent = label; if(cls) b.className = cls; b.onclick = () => { closeSceneMenu(); go(); }; m.appendChild(b); };
+    add("Rename scene…", () => openRenameScene(sc));
+    if(S.scenes.length > 1) add("Move scene…", () => openMoveScene(sc));
+    if(S.moved) add("Put all scenes in script order…", scriptOrder);
+    add("Remove scene…", () => removeScene(sc), "danger");
+    document.body.appendChild(m);
+    const r = btn.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + "px";
+    m.style.top = (r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6) + "px";
+    btn.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", sceneMenuOutside, true); document.addEventListener("scroll", closeSceneMenu, true);
+    m.addEventListener("keydown", (e) => {
+      const all = [...m.querySelectorAll("button")], i = all.indexOf(document.activeElement);
+      if(e.key === "Escape" || e.key === "Tab"){ e.preventDefault(); closeSceneMenu(); btn.focus(); }
+      if(e.key === "ArrowDown" || e.key === "ArrowUp"){ e.preventDefault(); all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length].focus(); }
+    });
+    m.querySelector("button").focus({ preventScroll: true });
+  }
+  function sceneBox(label, html){   // a small form over the board; returns its shade
+    const shade = document.createElement("div"); shade.className = "modalShade";
+    shade.innerHTML = `<form class="modalBox" role="dialog" aria-label="${label}">${html}</form>`;
+    document.body.appendChild(shade);
+    shade.addEventListener("mousedown", (e) => { if(e.target === shade) shade.remove(); });
+    shade.addEventListener("keydown", (e) => { if(e.key === "Escape") shade.remove(); });
+    const no = shade.querySelector('[data-c="no"]'); if(no) no.onclick = () => shade.remove();
+    return shade;
+  }
+  function openRenameScene(sc){
+    const key = keyOfScene(sc), opt = (list, cur) => list.map(([v, l]) => `<option value="${v}"${v === cur ? " selected" : ""}>${l}</option>`).join("");
+    const shade = sceneBox("Rename scene", `<h3>Rename ${escapeHtml("SC " + (sc.no || sc.n))}</h3>
+      <div class="hint">${sc.isExtra ? "Changes the Shot List Sheet too." : "Changes the storyboard and the Shot List. Your script keeps its own heading."}</div>
+      <div class="modalRow">
+        <div><label for="rnIe">Int / Ext</label><select id="rnIe">${opt([["INT", "INT"], ["EXT", "EXT"], ["INT/EXT", "INT/EXT"]].concat(sc.ie ? [] : [["", "None"]]), sc.ie || "")}</select></div>
+        <div><label for="rnDn">Day / Night</label><select id="rnDn">${opt([["D", "DAY"], ["N", "NIGHT"], ["M", "DUSK/DAWN"]], DN_CODE[sc.dn] || "D")}</select></div>
+      </div>
+      <label for="rnSet">Name / location</label><input id="rnSet" type="text" maxlength="60" value="${escapeHtml(sc.set || "")}">
+      ${sc.isExtra ? `<label for="rnCast">Cast in this scene</label><input id="rnCast" type="text" value="${escapeHtml(sc.cast || "")}">` : ""}
+      ${sc.was ? `<div class="hint" style="margin:14px 0 0;">In the script: ${escapeHtml(scriptName(sc))} <button class="btn" type="button" data-c="script" style="margin-left:6px;">Use the script's</button></div>` : ""}
+      <div class="modalBtns"><button class="btn" type="button" data-c="no">Cancel</button><button class="btn primary" type="submit">Rename</button></div>`);
+    const v = (id) => shade.querySelector(id).value, setEl = shade.querySelector("#rnSet");
+    if(!sc.set || sc.set.length > 60) setEl.removeAttribute("maxlength");
+    setTimeout(() => { setEl.focus(); setEl.select(); }, 30);
+    const back = shade.querySelector('[data-c="script"]');
+    if(back) back.onclick = async () => { shade.remove(); if(await changeScene("Renaming the scene…", { op: "scriptname", sceneId: key }, (x) => { const s = sceneByKey(x, key); return !!s && !s.was; })) notify("The scene has the script's name again"); };
+    shade.querySelector("form").onsubmit = async (e) => {
+      e.preventDefault();
+      const set = KEYS.tidy(setEl.value).toUpperCase(); if(!set){ setEl.focus(); return; }
+      const ie = v("#rnIe"), dn = v("#rnDn"), body = { op: "rename", sceneId: key, set, ie, dn };
+      if(sc.isExtra) body.cast = v("#rnCast");
+      const names = (c) => String(c || "").split(",").map(KEYS.tidy).filter(Boolean).join(",");
+      shade.remove();
+      if(set === KEYS.tidy(sc.set) && ie === (sc.ie || "") && dn === DN_CODE[sc.dn] && (!sc.isExtra || names(body.cast) === names(sc.cast))) return;
+      const shows = (x) => { const s = sceneByKey(x, key); return !!s && KEYS.tidy(s.set).startsWith(KEYS.tidy(set.slice(0, 60))) && (s.ie || "") === ie && DN_CODE[s.dn] === dn && (!sc.isExtra || names(s.cast) === names(body.cast)); };
+      if(!(await changeScene("Renaming the scene…", body, shows))) return;
+      scrollToScene(sc.n); notify("Scene renamed");
+    };
+  }
+  // after: the key of the scene it goes behind, or "" for first
+  async function moveScene(key, after, undoing){
+    const at = S.scenes.findIndex((x) => keyOfScene(x) === key), sc = S.scenes[at]; if(!sc) return;
+    const was = at ? keyOfScene(S.scenes[at - 1]) : ""; if(after === was || after === key) return;
+    const shows = (x) => { const i = x.scenes.findIndex((y) => String(y.id || "n" + y.n) === key); return i >= 0 && (i ? String(x.scenes[i - 1].id || "n" + x.scenes[i - 1].n) : "") === after; };
+    if(!(await changeScene("Moving the scene…", { op: "move", sceneId: key, after }, shows))) return;
+    S.curScene = sc.n; scrollToScene(sc.n);
+    if(undoing) notify("Scene put back where it was"); else notify("SC " + (sc.no || sc.n) + " moved", false, 9000, { label: "Undo", go: () => moveScene(key, was, true) });
+  }
+  function openMoveScene(sc){
+    const key = keyOfScene(sc), rest = S.scenes.filter((x) => x.n !== sc.n), i = S.scenes.findIndex((x) => x.n === sc.n), name = (x) => escapeHtml(sceneTitle(x) + (x.set ? " · " + x.set : ""));
+    const shade = sceneBox("Move scene", `<h3>Move ${escapeHtml(sceneTitle(sc))}</h3>
+      <div class="hint">Its shots and drawings go with it, and it keeps its scene number. The Shot List follows. Your script stays as it is.</div>
+      <label for="msAt">Place</label><select id="msAt"><option value=""${i ? "" : " selected"}>First</option>${rest.map((x, j) => `<option value="${escapeHtml(keyOfScene(x))}"${j === i - 1 ? " selected" : ""}>After ${name(x)}</option>`).join("")}</select>
+      <div class="modalBtns"><button class="btn" type="button" data-c="no">Cancel</button><button class="btn primary" type="submit">Move</button></div>`);
+    shade.querySelector("form").onsubmit = (e) => { e.preventDefault(); const to = shade.querySelector("#msAt").value; shade.remove(); moveScene(key, to); };
+    shade.querySelector("#msAt").focus();
+  }
+  async function scriptOrder(){
+    if(!(await window.CampUI.confirm("Put all scenes back in script order?\n\nNames, shots and drawings stay as they are.", "Script order"))) return;
+    if(await changeScene("Putting the scenes in order…", { op: "scriptorder" }, (x) => !x.moved)) notify("Scenes are in script order");
+  }
+  // Drag a scene up or down the list on the left
+  let __dragScene = "";
+  function wireSceneDrag(item, sc){
+    const key = keyOfScene(sc), clear = () => item.classList.remove("sceneBefore", "sceneAfter");
+    const side = (e) => { const r = item.getBoundingClientRect(); return e.clientY < r.top + r.height / 2 ? "before" : "after"; };
+    item.draggable = true;
+    item.addEventListener("dragstart", (e) => { __dragScene = key; item.classList.add("dragging"); try{ e.dataTransfer.setData("text/plain", sceneTitle(sc)); }catch(_e){} e.dataTransfer.effectAllowed = "move"; });
+    item.addEventListener("dragend", () => { __dragScene = ""; item.classList.remove("dragging"); });
+    item.addEventListener("dragover", (e) => { if(!__dragScene || __dragScene === key) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; const s = side(e); item.classList.toggle("sceneBefore", s === "before"); item.classList.toggle("sceneAfter", s === "after"); });
+    item.addEventListener("dragleave", clear);
+    item.addEventListener("drop", (e) => {
+      clear(); const from = __dragScene; __dragScene = ""; if(!from || from === key) return;
+      e.preventDefault();
+      const rest = S.scenes.map(keyOfScene).filter((k) => k !== from), i = rest.indexOf(key);
+      moveScene(from, side(e) === "after" ? key : i > 0 ? rest[i - 1] : "");
+    });
+  }
+  /* Removed scenes */
+  function syncGoneBtn(){
+    const rail = document.getElementById("leftRail"), n = S.removed.length; let b = document.getElementById("goneBtn");
+    if(!rail || !n || S.view === "focus"){ if(b) b.remove(); return; }
+    if(!b){ b = document.createElement("button"); b.type = "button"; b.id = "goneBtn"; b.onclick = openGone; rail.insertBefore(b, document.getElementById("binBtn")); }
+    b.textContent = "Removed scenes (" + n + ")";
+  }
+  function openGone(){
+    const shade = sceneBox("Removed scenes", `<h3>Removed scenes</h3><div class="hint">Put one back and it returns to its place, with its shots and drawings.</div><div class="binList"></div>
+      <div class="modalBtns"><button class="btn" type="button" data-c="no">Close</button></div>`), list = shade.querySelector(".binList");
+    S.removed.slice().sort((a, b) => (b.at || 0) - (a.at || 0)).forEach((sc) => {
+      const r = document.createElement("div"), n = (sc.shots || []).length, drawn = (sc.shots || []).filter((x) => panelHasContent(x.key)).length; r.className = "binRow";
+      r.innerHTML = `<div class="t">${escapeHtml(sceneTitle(sc))}<small>${escapeHtml([sc.set, sc.cast].filter(Boolean).join(" · "))}</small><small>${n} shot${n === 1 ? "" : "s"}${drawn ? ", " + drawn + " with a drawing" : ""}</small></div><button class="btn" type="button">Put back</button>`;
+      r.querySelector("button").onclick = () => { shade.remove(); putSceneBack(sc.key); };
+      list.appendChild(r);
+    });
+    shade.querySelector('[data-c="no"]').focus();
+  }
+  async function putSceneBack(key){
+    if(!(await changeScene("Putting the scene back…", { op: "putback", sceneId: key }, (x) => !!sceneByKey(x, key)))) return;
+    const sc = sceneByKey(S, key); if(!sc) return;
+    S.curScene = sc.n; scrollToScene(sc.n); notify(sceneTitle(sc) + " is back");
+  }
+
   async function removeScene(sc){
+    if(S.sceneEdits){
+      const key = keyOfScene(sc);
+      if(!(await window.CampUI.confirm(`Remove ${sceneTitle(sc)}${sc.set ? " · " + sc.set : ""}?\n\nIt leaves the storyboard and the Shot List, and your script stays as it is. Its shots and drawings are kept under Removed scenes, so you can put it back.`, "Remove", true))) return;
+      if(!(await changeScene("Removing the scene…", { op: "remove", sceneId: key }, (x) => !sceneByKey(x, key), () => nobodyIn(sc.n)))) return;
+      notify("SC " + (sc.no || sc.n) + " removed", false, 12000, { label: "Undo", go: () => putSceneBack(key) });
+      return;
+    }
     if(!(await window.CampUI.confirm(`Remove "${sceneTitle(sc)}" from the Shot List Sheet?\n\nIts shots and drawings are kept under Deleted shots.`, "Remove", true))) return;
     if(!(await structural("Removing the scene…", async () => {
       nobodyIn(sc.n);
@@ -2613,6 +2780,7 @@ window.SB3D={
   function applyShotlistData(sl){
     S.scenes = sl.scenes || [];
     S.shots = sl.shots || [];
+    S.removed = sl.removed || []; S.moved = Number(sl.moved) || 0; S.sceneEdits = !!sl.sceneEdits;
     S.shots.forEach((sh) => { KEYS.FIELDS.forEach((f) => { const pe = __pendingEdits[sh.key + "|" + f]; if(pe) sh[f] = pe.v; }); });   // still on their way to the Sheet
     applyNames();
     S.shotsByScene = {};
@@ -2774,10 +2942,13 @@ window.SB3D={
         <div class="sceneHead">
           <div class="headMain">
             <div class="h disp">${escapeHtml(sceneTitle(sc))}</div>
-            <div class="sub">${escapeHtml(sceneSub(sc))}${sceneSub(sc) ? " &middot; " : ""}${shots.length} shot${shots.length === 1 ? "" : "s"}</div>
+            <div class="sub">${escapeHtml(sceneSub(sc))}${sceneSub(sc) ? " &middot; " : ""}${shots.length} shot${shots.length === 1 ? "" : "s"}${sc.was ? " &middot; in the script: " + escapeHtml(scriptName(sc)) : ""}</div>
           </div>
           ${jumpHref ? `<a class="jumpLink" href="${jumpHref}" title="Open this scene in the script editor">Open in script &nearr;</a>` : ""}
+          ${S.sceneEdits ? `<button class="sceneMore" type="button" aria-haspopup="menu" aria-expanded="false" title="Rename, move or remove this scene" aria-label="Rename, move or remove ${escapeHtml(sceneTitle(sc))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>` : ""}
         </div>`;
+      const more = section.querySelector(".sceneMore");
+      if(more) more.onclick = (e) => { e.stopPropagation(); openSceneMenu(sc, more); };
       const grid = document.createElement("div");
       grid.className = "grid";
       shots.forEach((sh) => grid.appendChild(shotCard(sh, sc.n)));
@@ -3898,7 +4069,7 @@ window.SB3D={
   let __slSig = "", __slBusy = false, __slLast = 0, __slTimer = 0;
   const __pendingEdits = {};
   const DETAIL_FIELDS = { fShot:"shot", fSize:"size", fAngle:"angle", fMove:"move", fLens:"lens", fEquip:"equip", fStatus:"status", fCast:"cast", fDesc:"desc", fNotes:"notes" };
-  function shotlistSig(sl){ return JSON.stringify([sl.scenes || [], (sl.shots || []).map((x) => Object.assign({}, x, { shot: x.no === undefined ? x.shot : x.no, no: 0 }))]); }
+  function shotlistSig(sl){ return JSON.stringify([sl.scenes || [], (sl.shots || []).map((x) => Object.assign({}, x, { shot: x.no === undefined ? x.shot : x.no, no: 0 })), sl.removed || [], sl.moved || 0, sl.sceneEdits || 0]); }
   function startShotlistWatch(){
     clearInterval(__slTimer);
     __slTimer = setInterval(() => refreshShotlist(false), 30000);
@@ -3908,7 +4079,7 @@ window.SB3D={
   async function refreshShotlist(force){
     if(__slBusy || __sbHeld || document.hidden || !S.fileId) return;
     if(!force && Date.now() - __slLast < 5000) return;
-    if(__dragShot || document.querySelector(".modalShade")) return;
+    if(__dragShot || __dragScene || document.querySelector(".modalShade, #sceneMenu")) return;
     __slBusy = true; __slLast = Date.now();
     const gen = __opGen, seq = LIVE.lockSeq;
     try{
@@ -3934,7 +4105,7 @@ window.SB3D={
       const sig = shotlistSig(sl);
       if(sig === __slSig) return false;
       __slSig = sig;
-      keepLostScenes(S.shots.slice(), sl.shots);
+      keepLostScenes(S.shots.concat(goneShots(S)), sl.shots.concat(goneShots(sl)));
       const before = S.shots.find((x) => x.key === S.curShotKey);
       const camBefore = before ? { size: before.size || "", angle: before.angle || "", lens: before.lens || "" } : null;
       applyShotlistData(sl);

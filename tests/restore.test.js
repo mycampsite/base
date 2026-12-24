@@ -52,7 +52,7 @@ function camp(){
     load: async (action, id) => { if(source.broken[action]) throw new Error("Drive is busy"); const f = drive[id];
       if(action === "load"){ io.rooms[id] = { room: ROOM, prev: f.prev }; return { ok: true, doc: copy(f.doc), file: { modified: "2026-12-20T00:00:00Z" }, live: f.prev.length ? { room: ROOM, prev: f.prev } : { room: ROOM } }; }
       if(action === "treatmentload") return f.treatment ? { ok: true, exists: true, rev: f.treatment.rev, doc: { pages: copy(f.treatment.pages), images: copy(f.treatment.images) } } : { ok: true, exists: false, rev: 0 };
-      if(action === "shotlistdata") return { ok: true, scenes: [{ n: 1 }], shots: copy(f.shots) };
+      if(action === "shotlistdata") return { ok: true, scenes: [{ n: 1 }], shots: copy(f.shots), removed: copy(f.removed || []) };
       return { ok: true, cast: copy(f.cast), locations: [] }; },
     access: async () => {},
     room: async (key) => { if(source.broken.room) throw new Error("PERMISSION_DENIED"); return get("rooms/" + key + "/storyboard"); } };
@@ -270,6 +270,13 @@ test("a backup of another project is flagged, and lands in the project it is res
   assert.deepStrictEqual(["storyboard", "treatment", "script"].map((k) => part(pl, k + ":gonescript0000000000001").state), ["unlinked", "unlinked", "differs"]);
   const out = await R.apply(pl, ["calendar", "storyboard:gonescript0000000000001"], await c.read(), c.io);
   assert.deepStrictEqual(out.done.map((d) => d.id), ["calendar"]); assert.deepStrictEqual(c.writes, [["projects/p1/calendar/e1", "projects/p1/calendar/e2"]]);
+});
+test("a scene removed since the backup keeps its drawings where they were, so they can be restored", async () => {
+  const c = camp(), k = c.drive[F].shots.findIndex((x) => x.key === "shot:s1:2"), backup = await c.file();
+  c.drive[F].removed = [{ key: "s1", shots: c.drive[F].shots.splice(0) }]; c.put("rooms/" + ROOM + "/storyboard/panels/shot:s1:1/strokes/b", null);
+  assert.ok(k >= 0); const p = part(R.plan(backup, await c.read(), { when }), "storyboard:" + F); assert.ok(p.can, p.lines.join(" "));
+  const with0 = p.lines.join(" "); c.drive[F].shots = c.drive[F].removed[0].shots; c.drive[F].removed = [];
+  assert.strictEqual(part(R.plan(backup, await c.read(), { when }), "storyboard:" + F).lines.join(" "), with0);
 });
 test("Sheets are shown when they differ, and never written", async () => {
   const c = camp(), backup = await c.file(); c.drive[F].shots.push({ key: "shot:s1:3" }); c.drive[F].cast = [];
