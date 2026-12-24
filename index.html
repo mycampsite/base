@@ -1559,7 +1559,8 @@ function dropFrames(pid) {
 // Google's own formatting buttons live inside its page, which the browser won't let us reach into,
 // so the menu offers Google's full toolbar (inside the frame), downloads and the editing shortcuts.
 const FULLBAR_KEY = "Camp_HUB_FULLBAR_V1";
-let FULLBAR = lsGet(FULLBAR_KEY) === "1";
+// On unless this device turned it off: without Google's menus there is no visible way to insert a crew row or a new budget area
+let FULLBAR = lsGet(FULLBAR_KEY) !== "0";
 function currentSheet() {
   const c = sheetsByProject[current.pid];
   return c && current.key ? c.list.find(x => x.id === current.key) : null;

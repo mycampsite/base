@@ -32,10 +32,11 @@ const srv = http.createServer((q, r) => {
 });
 
 let passed = 0, failed = 0;
-async function page(browser, name, url, check){
+async function page(browser, name, url, check, setup){
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } }), p = await ctx.newPage(), errs = [];
   p.on("pageerror", (e) => errs.push(e.message));
   await ctx.route(/^https?:\/\/(?!localhost)/, (r) => r.abort());           // no fonts, Firebase or Google: the pages must cope
+  if(setup) await setup(ctx);
   try{
     await p.goto(BASE + "/library.html"); await p.evaluate((ep) => localStorage.setItem("SCRIPTY_CLOUD_ENDPOINT_V1", ep), BASE + "/api");
     await p.goto(BASE + url); await p.waitForTimeout(2500);
@@ -45,6 +46,26 @@ async function page(browser, name, url, check){
   }catch(e){ failed++; console.log("  FAIL " + name + "\n       " + (e && e.message)); }
   await ctx.close();
 }
+// A made-up signed-in owner with one project and one budget Sheet: stand-ins for the three Firebase modules
+const DB = { "userProjects/u1": { p1: true }, "projects/p1": { name: "SMOKE", folderId: "folder", members: { u1: { role: "owner", email: "t@example.com" } },
+  prodDocs: { "budget-sheet-1": { name: "SMOKE - Budget", url: "" } } } };
+const FAKE = {
+  "firebase-app.js": "export const initializeApp = () => ({});",
+  "firebase-auth.js": `const user = { uid: "u1", email: "t@example.com", displayName: "T", getIdToken: async () => "t" };
+    export const getAuth = () => ({ currentUser: user }); export const onAuthStateChanged = (a, f) => { setTimeout(() => f(user), 0); return () => {}; };
+    export const signInWithPopup = async () => {}, signInWithCredential = async () => {}, signOut = async () => {};
+    export class GoogleAuthProvider { setCustomParameters(){} addScope(){} static credential(){} }`,
+  "firebase-database.js": `const DB = ${JSON.stringify(DB)}, snap = (v) => ({ val: () => v == null ? null : v, exists: () => v != null });
+    export const getDatabase = () => ({}), ref = (d, p) => ({ p }), set = async () => {}, update = async () => {}, remove = async () => {}, runTransaction = async () => ({ committed: true });
+    export const onDisconnect = () => ({ remove: async () => {}, set: async () => {} });
+    export const onValue = (r, f) => { setTimeout(() => f(snap(DB[r.p])), 0); return () => {}; };`
+};
+const signedIn = async (ctx) => {
+  await ctx.route(/gstatic\.com\/firebasejs\//, (r) => r.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" },
+    body: FAKE[new URL(r.request().url()).pathname.split("/").pop()] || "" }));
+  await ctx.route(/script\.google\.com\//, (r) => r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" },
+    body: JSON.stringify({ ok: true, data: [{ id: "budget-sheet-1", name: "SMOKE - Budget", url: "" }] }) }));
+};
 const expect = async (p, fn, what) => { const ok = await p.evaluate(fn); if(!ok) throw new Error("expected " + what); };
 let BASE = "";
 
@@ -53,6 +74,17 @@ let BASE = "";
   const browser = await chromium.launch();
   console.log("Pages");
   await page(browser, "hub opens", "/index.html");
+  await page(browser, "hub: a Sheet opens with Google's menus, so rows can be added, and turning them off sticks", "/index.html", async (p) => {
+    const src = () => p.evaluate(() => { const f = document.querySelector("#frames iframe:not(.hidden)"); return f ? f.src : ""; });
+    const toggle = async () => { await p.click("#sheetMenu"); await p.click("[data-a=fullbar]"); };
+    await p.locator("#projects [data-pid]").first().click();
+    await p.click('.mtab[data-tab="docs"]'); await p.waitForSelector("#frames iframe", { state: "attached", timeout: 8000 });
+    const first = await src(); if(!/budget-sheet-1/.test(first) || /rm=minimal/.test(first)) throw new Error("expected the budget with Google's menus, got " + first);
+    await toggle(); if(!/rm=minimal/.test(await src())) throw new Error("expected the clean grid after turning the menus off");
+    await p.reload(); await p.waitForTimeout(1500);
+    if(await p.locator("#frames iframe").count() === 0) await p.click('.mtab[data-tab="docs"]');
+    if(!/rm=minimal/.test(await src())) throw new Error("expected the choice to be remembered");
+  }, signedIn);
   await page(browser, "library opens", "/library.html");
   await page(browser, "editor shows the script's scenes", "/editor.html?fileId=f1", (p) => expect(p, () => /SMOKE/.test(document.body.innerText) && /INT\. HOUSE/.test(document.body.innerText), "the script title and scenes"));
   await page(browser, "editor: a link can't point Camp at another server", "/editor.html?fileId=f1&cloud=" + encodeURIComponent("http://127.0.0.1:9/api"), async (p) => {
