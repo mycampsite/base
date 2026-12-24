@@ -18,7 +18,7 @@
       var prev = d.activeElement, shade = d.createElement("div");
       shade.className = "campDlgShade";
       shade.innerHTML = '<form class="campDlg" role="dialog" aria-modal="true"><h2></h2><p></p>' +
-        (o.input != null ? '<input class="campDlgIn" type="text" autocomplete="off">' : "") +
+        (o.input != null ? '<input class="campDlgIn" type="text" autocomplete="off">' : "") + (o.picks ? '<div class="campDlgPicks"></div>' : "") +
         '<div class="campDlgBtns">' + (o.cancel ? '<button type="button" class="campDlgNo"></button>' : "") + '<button type="submit" class="campDlgOk"></button></div></form>';
       var f = shade.firstChild, inp = f.querySelector(".campDlgIn");
       f.querySelector("h2").textContent = o.title || "";
@@ -26,9 +26,15 @@
       var ok = f.querySelector(".campDlgOk"); ok.textContent = o.ok || "OK"; if (o.danger) ok.classList.add("danger");
       var no = f.querySelector(".campDlgNo"); if (no) no.textContent = o.cancel;
       if (inp) inp.value = o.input || "";
+      var ticks = (o.picks || []).map(function (it) {
+        var l = d.createElement("label"), c = d.createElement("input"); c.type = "checkbox"; c.value = it.id; c.checked = !!it.on;
+        c.onchange = function () { ok.disabled = !ticks.some(function (x) { return x.checked; }); };
+        l.appendChild(c); l.appendChild(d.createTextNode(it.label)); f.querySelector(".campDlgPicks").appendChild(l); return c;
+      });
+      if (ticks.length) ok.disabled = !ticks.some(function (x) { return x.checked; });
       function done(v) { d.removeEventListener("keydown", onKey, true); shade.remove(); try { prev && prev.focus && prev.focus({ preventScroll: true }); } catch (_e) {} resolve(v); }
       function onKey(e) { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(o.cancel ? (inp ? null : false) : true); } }
-      f.onsubmit = function (e) { e.preventDefault(); done(inp ? inp.value : true); };
+      f.onsubmit = function (e) { e.preventDefault(); done(inp ? inp.value : o.picks ? ticks.filter(function (x) { return x.checked; }).map(function (x) { return x.value; }) : true); };
       if (no) no.onclick = function () { done(inp ? null : false); };
       shade.addEventListener("pointerdown", function (e) { if (e.target === shade) done(o.cancel ? (inp ? null : false) : true); });
       d.addEventListener("keydown", onKey, true);
@@ -41,7 +47,9 @@
   window.CampUI = {
     confirm: function (msg, okLabel, danger) { var s = split(msg); return modal({ title: s.title, text: s.text, ok: okLabel || "OK", cancel: "Cancel", danger: !!danger }); },
     alert: function (msg) { var s = split(msg); return modal({ title: s.title, text: s.text, ok: "OK" }); },
-    prompt: function (msg, value) { var s = split(msg); return modal({ title: s.title, text: s.text, ok: "OK", cancel: "Cancel", input: value == null ? "" : String(value) }); }
+    prompt: function (msg, value) { var s = split(msg); return modal({ title: s.title, text: s.text, ok: "OK", cancel: "Cancel", input: value == null ? "" : String(value) }); },
+    // picks: [{ id, label, on }]. Answers with the ids ticked, or false if cancelled
+    pick: function (msg, picks, okLabel) { var s = split(msg); return modal({ title: s.title, text: s.text, ok: okLabel || "OK", cancel: "Cancel", picks: picks }); }
   };
   window.alert = function (msg) { window.CampUI.alert(msg); };
 
